@@ -77,7 +77,8 @@ export function generateMap(seed: number, biome: Biome, players: number): MapDat
       const wide = 9.5;
       const bed = 0.1 + smooth(wide * 0.45, wide * 1.5, d) * 3.4;
       const fordD = Math.min(Math.abs(Math.abs(along) - 33), 99);
-      const ford = 1 - smooth(3, 7.5, fordD);
+      // El vado se ensancha hacia las orillas: las pozas terminan redondeadas.
+      const bank = Math.min(1.4, d / wide), ford = 1 - smooth(2.2, 9, fordD - bank * bank * 5 + (h1 - 0.5) * 9 + (h2 - 0.5) * 9);
       const isle = 1 - smooth(4.2, 8, len(along, across - (mid + mid2) * 0.5));
       h = Math.min(Math.max(h, 2.3), Math.max(bed, ford * 1.62, isle * 2.7) + (w - 0.5) * 0.4);
     }

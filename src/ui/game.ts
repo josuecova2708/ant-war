@@ -37,6 +37,9 @@ export class Game {
   view: 'fuera' | 'nido' = 'fuera';
   private roomTags: { e: HTMLElement; i: number }[] = [];
   private acc = 0;
+  private sky: { rain: boolean; night: boolean; flood: boolean } | null = null;
+  /** Los rastros se apagan un poco cuando no se está pintando, para dejar ver el terreno. */
+  private phGlow = 0.6;
   private brush: { x: number; y: number } | null = null;
   private refs: Record<string, HTMLElement> = {};
   private tags: { e: HTMLElement; bar: HTMLElement | null; col: number; nest: number }[] = [];
@@ -77,6 +80,7 @@ export class Game {
   // ---------- Bucle ----------
   frame(dt: number): void {
     const s = this.host.scene, w = this.w;
+    this.phGlow += ((this.tool in CHANNEL || this.tool === 'borrar' ? 1 : 0.55) - this.phGlow) * Math.min(1, dt * 6);
     let sim = 0;
     if (!this.paused && !this.ended) {
       this.acc += Math.min(dt, 0.1) * this.speed;
@@ -118,7 +122,7 @@ export class Game {
     if (this.view === 'nido') { this.host.nest.render(this.w, dt); return; }
     const b = this.brush, r = this.tool === 'peligro' ? 2.6 : this.tool === 'borrar' ? 3.2 : this.tool === 'habilidad' ? 3 : 1.7;
     this.host.scene.render(this.w, this.paused || this.ended ? 1 : alpha, dt, {
-      colony: this.me, watch: this.watch, pheromones: 1,
+      colony: this.me, watch: this.watch, pheromones: this.phGlow,
       brush: b && this.tool !== 'mano' ? { x: b.x, y: b.y, r, c: hex(TOOL_COLOR[this.tool]) } : null,
     });
   }
@@ -246,7 +250,17 @@ export class Game {
       if (e.k === 'queen') this.toast(e.col === this.me && !this.watch ? 'Tu reina ha muerto' : `Cayó la reina de ${names[e.col]}`, e.col === this.me ? 'bad' : 'good', 5);
       if (e.k === 'nest' && e.col === this.me && !this.watch) this.toast(e.h ? 'Perdiste un nido de hojas' : this.c.species === 'eciton' ? 'El vivac está asentado' : 'Nido de hojas terminado', e.h ? 'bad' : 'good');
     }
-    const c = this.c;
+  }
+  /** Avisa de los cambios de cielo y de lo que significan para la especie que se juega. */
+  private climate(): void {
+    const w = this.w, c = this.c, sky = this.sky, sp = c.sp;
+    const rain = w.rain > 0.3, night = w.night > 0.5, flood = w.water > w.map.baseWater + 0.25;
+    if (sky && !this.watch) {
+      if (rain && !sky.rain) this.toastOnce('lluvia', c.species === 'atta' ? 'Llueve: los rastros se borran antes y se cortan menos hojas' : 'Llueve: los rastros se borran antes', '', 60);
+      if (flood && !sky.flood) this.toastOnce('crecida', c.species === 'solenopsis' ? 'Crecida: el agua sube, pero tus obreras flotan' : 'Crecida: aleja a las tuyas de la orilla', c.species === 'solenopsis' ? '' : 'bad', 60);
+      if (night !== sky.night) this.toastOnce('hora', night ? (sp.night > 1 ? 'Anochece: tus obreras se activan' : sp.night < 0.8 ? 'Anochece: tus obreras avanzan muy despacio' : 'Anochece') : sp.night < 0.8 ? 'Amanece: tus obreras recuperan el paso' : 'Amanece', '', 20);
+    }
+    this.sky = { rain, night, flood };
     if (!this.watch && c.alive && c.food <= 0.5 && this.w.time > 30) this.toastOnce('hambre', 'Sin comida: las larvas dejan de crecer', 'bad', 45);
   }
 
@@ -300,6 +314,7 @@ export class Game {
   }
 
   private updateHud(): void {
+    this.climate();
     const w = this.w, r = this.refs, h = w.hour, c = this.c;
     const hh = Math.floor(h * 24), ic = w.rain > 0.3 ? 'lluvia' : w.night > 0.5 ? 'luna' : 'sol';
     if (r.clock.dataset.k !== `${ic}${hh}`) { r.clock.dataset.k = `${ic}${hh}`; r.clock.innerHTML = `${icon(ic, 20)}<b>${String(hh).padStart(2, '0')}:00</b>`; }
@@ -322,11 +337,11 @@ export class Game {
     setText(r.queen, `${Math.ceil(q * 100)}%`); setText(r.queenE, c.invaders ? `${c.invaders} intrusas` : c.emig ? 'en marcha' : c.statary > 0 ? 'poniendo más' : ''); bar(r.queenBar, q);
     if (r.fungus) { setText(r.fungus, String(Math.floor(c.fungus))); setText(r.fungusE, `${Math.floor(c.leaves)} hojas · x${c.gardens}`); bar(r.fungusBar, c.fungus / (c.gardens * 45)); }
     const sum = c.mix.reduce((a, b) => a + b, 0);
-    c.sp.castes.forEach((k, i) => setText(r[`caste${i}`], `${c.pop[i]} · cuesta ${k.cost}`));
+    c.sp.castes.forEach((k, i) => setText(r[`caste${i}`], `${c.pop[i]} · cuesta ${k.cost.toLocaleString('es', { maximumFractionDigits: 1 })}`));
     setText(r.mixNote, sum ? '' : 'Puesta en pausa');
     bar(r.paint, c.paint / PAINT_MAX);
     const a = c.sp.ability, sm = r.ability.querySelector('small')!, cd = r.ability.querySelector<HTMLElement>('.cd')!;
-    setText(sm, c.cd > 0 ? `${Math.ceil(c.cd)} s` : c.venom > 0 ? 'activa' : a.cost ? `${a.cost} comida` : 'lista');
+    setText(sm, c.venom > 0 ? `activa ${Math.ceil(c.venom)} s` : c.raft ? 'en uso' : c.cd > 0 ? `${Math.ceil(c.cd)} s` : a.cost ? `${a.cost} comida` : 'lista');
     cd.style.transform = `scaleY(${clamp(c.cd / a.cooldown, 0, 1)})`;
     r.ability.style.opacity = c.cd <= 0 && c.food < a.cost ? '.6' : '1';
   }

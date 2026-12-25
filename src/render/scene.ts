@@ -61,8 +61,8 @@ export interface Light { dir: V3; sun: V3; sky: V3; gnd: V3; night: number }
 export function skyAt(h: number, rain: number): Light {
   const day = smooth(0.21, 0.31, h) * (1 - smooth(0.7, 0.8, h));
   const noon = clamp(1 - Math.abs(h - 0.5) / 0.23, 0, 1);
-  let sun: V3 = mix3([1.75, 0.92, 0.42], [1.62, 1.48, 1.2], Math.sqrt(noon)), sky: V3 = mix3([0.34, 0.29, 0.38], [0.36, 0.44, 0.45], noon), gnd: V3 = [0.2, 0.15, 0.1];
-  sun = mix3([0.3, 0.45, 0.66], sun, day); sky = mix3([0.13, 0.2, 0.3], sky, day); gnd = mix3([0.05, 0.075, 0.09], gnd, day);
+  let sun: V3 = mix3([2.35, 1.22, 0.5], [1.62, 1.48, 1.2], Math.pow(noon, 0.7)), sky: V3 = mix3([0.3, 0.31, 0.46], [0.36, 0.44, 0.45], noon), gnd: V3 = [0.2, 0.15, 0.1];
+  sun = mix3([0.42, 0.62, 0.98], sun, day); sky = mix3([0.12, 0.2, 0.36], sky, day); gnd = mix3([0.05, 0.08, 0.12], gnd, day);
   sun = mix3(sun, [sun[0] * 0.42, sun[1] * 0.5, sun[2] * 0.62], rain * 0.85); sky = mix3(sky, mix3(sky, [0.27, 0.34, 0.38], 0.6 * day), rain);
   const a = lerp(-2.7, -0.45, clamp((h - 0.22) / 0.56, 0, 1)), el = lerp(0.52, 1.12, Math.sin(clamp((h - 0.22) / 0.56, 0, 1) * Math.PI));
   const da: V3 = [Math.cos(a) * Math.cos(el), Math.sin(a) * Math.cos(el), Math.sin(el)], na: V3 = [0.42, -0.48, 0.77];
@@ -293,8 +293,13 @@ export class Scene {
     const rate = c.zoom > 9 ? 1 : 0.4;
     if (w.rain < 0.3 && R() < dt * 9 * rate) {
       const x = c.x + (R() - 0.5) * hw * 2, y = c.y + (R() - 0.5) * hh * 2.4, z = 1 + heightAt(w.map, x, y) + R() * 2.5;
-      if (this.light.night > 0.5) this.spark({ x, y, z, vx: (R() - 0.5) * 0.8, vy: (R() - 0.5) * 0.8, vz: 0.1, s: 0.16, c: [0.75, 1, 0.35], life: 3 + R() * 2, a: 0.85, add: true });
+      if (this.light.night > 0.5) this.spark({ x, y, z, vx: (R() - 0.5) * 0.8, vy: (R() - 0.5) * 0.8, vz: 0.1, s: 0.3, c: [0.75, 1, 0.35], life: 3 + R() * 2, a: 0.95, add: true });
       else this.spark({ x, y, z, vx: 0.25 + R() * 0.3, vy: 0.1, vz: 0.12, s: 0.035 + R() * 0.03, c: [1, 0.92, 0.65], life: 4 + R() * 3, a: 0.6, add: true });
+    }
+    // Ponzoña activa: gotas violetas en la punta del aguijón.
+    for (const o of w.colonies) if (o.venom > 0) for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === o.id && w.st[i] !== 0 && w.st[i] !== 7 && R() < dt * 7 && this.visible(w.x[i], w.y[i], 2)) {
+      const b = o.sp.castes[w.caste[i]].size * 0.52;
+      this.spark({ x: w.x[i] - Math.cos(w.h[i]) * b, y: w.y[i] - Math.sin(w.h[i]) * b, z: heightAt(w.map, w.x[i], w.y[i]) + 0.55, vx: (R() - 0.5) * 0.5, vy: (R() - 0.5) * 0.5, vz: 0.5, s: 0.13, ds: -0.05, c: [0.72, 0.45, 1], life: 0.7, a: 0.9, add: true });
     }
     if (w.rain > 0.2 && c.zoom > 8) for (let i = 0; i < w.rain * 130 * dt * rate; i++) {
       const x = c.x + (R() - 0.5) * hw * 2, y = c.y + (R() - 0.5) * hh * 2.4, z = Math.max(heightAt(w.map, x, y), w.water);
@@ -376,7 +381,7 @@ export class Scene {
   bindTex(u: number, t: WebGLTexture): void { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); }
   common(p: Program, vp: Float32Array, sh: Float32Array, rain: number, shadow: number, tilt = this.cam.tilt, L = this.light): Program {
     return p.use().m('u_vp', vp).f('u_time', this.time).f('u_rain', rain).f('u_sunDir', ...L.dir).f('u_sunCol', ...L.sun).f('u_sky', ...L.sky).f('u_gnd', ...L.gnd)
-      .f('u_viewDir', 0, Math.sin(tilt), Math.cos(tilt)).m('u_shMat', sh).i('u_shadow', 0).f('u_shK', shadow ? 0.92 : 0);
+      .f('u_viewDir', 0, Math.sin(tilt), Math.cos(tilt)).m('u_shMat', sh).i('u_shadow', 0).f('u_shK', shadow ? 0.92 : 0).f('u_night', L.night);
   }
   shadowMatrix(L: V3, S: number, c = this.cam): Float32Array {
     const ex = c.w / 2 / c.zoom + 3, ey = c.h / 2 / c.zoom / Math.cos(c.tilt) + 4, r = Math.hypot(ex, ey);
@@ -498,6 +503,14 @@ export class Scene {
       }
     }
     // Balsas vacías esperando: se marca el punto de embarque con ondas.
+    // Balsa: malla tupida de obreras enlazadas bajo las que van en la superficie.
+    for (const c of w.colonies) if (c.raft && c.raft.n > 0) {
+      const r = c.raft, mdl = this.model(c.species, 0), sz = c.sp.castes[0].size, mesh = get(z * sz > 40 ? mdl.hi : z * sz > 13 ? mdl.mid : mdl.far, mdl.pivots), t = TINTS[c.id], N = Math.round(r.n * 3.2), rr = 0.42 * Math.sqrt(r.n + 1) + 0.25, H = Math.max(w.water, heightAt(m, r.x, r.y));
+      for (let k = 0; k < N; k++) {
+        const e = rr * Math.sqrt((k + 0.5) / N), a = k * 2.39996 + r.t * 0.12;
+        mesh.push(r.x + Math.cos(a) * e, r.y + Math.sin(a) * e, H + 0.02 + 0.12 * (1 - k / N) + 0.03 * Math.sin(this.time * 2 + a), a * 2.7 + 0.2 * Math.sin(this.time + k), k, 0.06, 0, ((k * 0.317) % 1) * 0.99 + this.rivalTint(c.id), t[0] * 0.8, t[1] * 0.8, t[2] * 0.8, sz);
+      }
+    }
     for (const c of w.colonies) if (c.raft && c.raft.phase === 0 && this.frame % 40 === 0) this.spark({ x: c.raft.lx, y: c.raft.ly, z: heightAt(m, c.raft.lx, c.raft.ly) + 0.1, s: 0.4, ds: 1.6, k: 2, c: [0.6, 0.9, 0.95], life: 1, a: 0.7, add: true });
 
     for (let i = this.corpses.length - 1; i >= 0; i--) {

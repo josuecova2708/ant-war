@@ -51,6 +51,22 @@ describe('mapas', () => {
       expect(near, `${biome} ${seed}`).toBeGreaterThanOrEqual(2);
     }
   });
+  it('con cuatro colonias todas quedan conectadas y con comida', () => {
+    for (let seed = 1; seed <= 6; seed++) for (const biome of BIOMES) {
+      const w = new World({ seed, biome, colonies: [0, 1, 2, 3].map(() => ({ species: 'atta' as const })) });
+      for (const c of w.colonies) {
+        expect(w.colonies[0].home[w.cell(c.nests[0].x, c.nests[0].y)], `${biome} ${seed} ${c.id}`).toBeLessThan(1e9);
+        expect(w.sources.filter((s) => Math.hypot(s.x - c.nests[0].x, s.y - c.nests[0].y) < 32).length, `${biome} ${seed} ${c.id}`).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+  it('la tormenta hace crecer el agua y luego baja', () => {
+    const w = new World({ seed: 4, biome: 'ribera', storms: 6, colonies: [{ species: 'solenopsis' }, { species: 'atta' }] });
+    let top = 0, back = false;
+    for (let i = 0; i < 20 * 260; i++) { w.step(); top = Math.max(top, w.water); if (top > w.map.baseWater + 0.3 && w.water < top - 0.2) back = true; }
+    expect(top).toBeGreaterThan(w.map.baseWater + 0.3);
+    expect(back).toBe(true);
+  });
   it('son iguales para la misma semilla', () => {
     expect(generateMap(8, 'ribera', 2).height).toEqual(generateMap(8, 'ribera', 2).height);
   });

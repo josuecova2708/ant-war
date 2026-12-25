@@ -117,7 +117,14 @@ export function buildProps(gl: GL): PropMeshes {
   }
 
   const ln = new Build(); ln.gloss = 0.4;
-  ln.blob([0, 0, 0], [0.92, 0.66, 0.6], hex('#dcd6bd'), 10, 12);
+  // Hojas vivas curvadas y unidas por costuras de seda.
+  ln.grid(14, 48, (u, v) => {
+    const t = u * Math.PI, a = v * 6.28318, seam = Math.abs(((v * 6 + u * 0.7) % 1) - 0.5) * 2, k = (1 - 0.09 * seam ** 6) * (1 + 0.05 * Math.sin(a * 2 + u * 5));
+    return [Math.cos(t) * 1.02, Math.sin(t) * Math.cos(a) * 0.68 * k, Math.sin(t) * Math.sin(a) * 0.62 * k];
+  }, (u, v) => {
+    const f = (v * 6 + u * 0.7) % 1, seam = Math.abs(f - 0.5) * 2, vein = Math.abs(f - 0.5) < 0.05 || (Math.abs(((u * 12 + Math.abs(f - 0.5) * 5) % 1) - 0.5) > 0.43) ? 0.35 : 0, leaf = mix3(mix3(hex('#4f7f2c'), hex('#93b84a'), R(Math.floor(v * 6 + u * 0.7), 3)), hex('#d3e29a'), vein);
+    return mix3(leaf, hex('#f3efdf'), Math.max(0, Math.min(1, (seam - 0.7 + 0.12 * Math.sin(u * 60)) / 0.16)));
+  });
   for (let k = 0; k < 16; k++) {
     const a = k * 2.4, z = -0.35 + ((k * 0.37) % 1) * 0.85, r = Math.sqrt(1 - z * z);
     ln.leaf([Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.52, z * 0.6], a + 1.9, 0.15, 1.05, 0.34, mix3(hex('#6d9a3a'), hex('#a3bf52'), R(k, 4)), hex('#e8ead0'), { droop: 0.8, fold: -0.25, nu: 6, nv: 4, w0: 0.1, w1: 0.2 });

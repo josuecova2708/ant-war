@@ -48,6 +48,11 @@ export class NestView {
   private rng = new Rng(99);
   private lastFood = 0;
   private carriers: Walker[] = [];
+  /** Obreras de cámara: representan a las que nunca salen y dan escala a la colonia. */
+  private house: Walker[] = [];
+  /** Hormigas enlazadas que forman la masa del vivac. */
+  private mass: { x: number; y: number; h: number; z: number; big: boolean }[] = [];
+  private leaves: { x: number; y: number; h: number; s: number; t: number }[] = [];
   private plants: { x: number; y: number; r: number; s: number; m: number }[] = [];
   private readonly W = 216;
   private readonly H = 152;
@@ -64,7 +69,7 @@ export class NestView {
 
   open(w: World, col: number): void {
     if (this.world !== w || this.col !== col) {
-      this.world = w; this.col = col; this.sig = ''; this.walkers.clear(); this.carriers = []; this.dead = [];
+      this.world = w; this.col = col; this.sig = ''; this.walkers.clear(); this.carriers = []; this.dead = []; this.house = [];
       this.build(w.colonies[col]);
       this.lastFood = w.colonies[col].gathered;
     }
@@ -76,10 +81,10 @@ export class NestView {
   }
   private build(c: Colony): void {
     const rng = new Rng(c.id * 77 + this.world!.setup.seed), flip = rng.chance(0.5), fungus = c.species === 'atta';
-    const slim = c.species === 'solenopsis' ? 0.9 : 1, wide = { atta: 0.95, eciton: 1.5, solenopsis: 0.62, paraponera: 1.25, oecophylla: 0.9 }[c.species];
+    const slim = c.species === 'solenopsis' ? 0.9 : 1, wide = { atta: 0.95, eciton: 1.5, solenopsis: 0.62, paraponera: 1.25, oecophylla: 0.62 }[c.species];
     this.rooms = PLAN.map(([a, b, x, y, rx, ry, parent, need], i) => {
       const jx = i < 2 ? 0 : rng.range(-1.1, 1.1), jy = i < 2 ? 0 : rng.range(-0.8, 0.8);
-      return { room: fungus ? a : b, x: (flip ? NW - x : x) + jx, y: y + jy, rx: rx * slim * rng.range(0.94, 1.08), ry: ry * slim * rng.range(0.94, 1.08), parent, path: [], w: wide, open: need === 0 ? 1 : 0, need: fungus || i < 8 ? need : 20 + need * (c.sp.maxPop / 9) };
+      return { room: fungus ? a : b, x: (flip ? NW - x : x) + jx, y: y + jy, rx: rx * slim * rng.range(0.94, 1.08), ry: ry * slim * rng.range(0.94, 1.08), parent, path: [], w: wide, open: need === 0 ? 1 : 0, need: fungus ? need : i < 8 ? (need / 230) * c.sp.maxPop : (0.2 + need * (need > 20 ? 0.008 : 0.09)) * c.sp.maxPop };
     });
     this.rooms.forEach((r, i) => {
       if (i === 0) return;
@@ -93,22 +98,27 @@ export class NestView {
   /** Abre cámaras con el crecimiento y recalcula el campo de distancia mientras se excavan. */
   private grow(c: Colony, pop: number, dt: number): void {
     let sig = '';
-    for (const r of this.rooms) {
-      const want = r.room === 'huerto' && r.need > 1 && r.need < 7 ? c.gardens >= r.need : pop >= r.need;
+    const wants = this.rooms.map((r) => (r.room === 'huerto' && r.need > 1 && r.need < 7 ? c.gardens >= r.need : pop >= r.need));
+    // Una cámara nunca queda suelta: si se abre, también se abre la que lleva a ella.
+    for (let i = this.rooms.length - 1; i > 0; i--) if (wants[i]) for (let p = this.rooms[i].parent; p >= 0; p = this.rooms[p].parent) wants[p] = true;
+    for (const [i, r] of this.rooms.entries()) {
+      const want = wants[i] && (r.parent < 0 || this.rooms[r.parent].open >= 1);
       if (want && r.open < 1) r.open = Math.min(1, r.open + dt * 0.35);
       sig += r.open.toFixed(2);
     }
     if (sig === this.sig) return;
     this.sig = sig;
-    const { W, H } = this, d = new Float32Array(W * H), px = NW / W, act = this.rooms.filter((r) => r.open > 0.01);
+    const { W, H } = this, d = new Float32Array(W * H * 2), px = NW / W, act = this.rooms.filter((r) => r.open > 0.01);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const x = (i + 0.5) * px, y = (j + 0.5) * (NH / H);
-      let m = 9;
+      let m = 9, mc = 9;
       const add = (v: number): void => { const k = 0.7, h = clamp(0.5 + (0.5 * (m - v)) / k, 0, 1); m = m * (1 - h) + v * h - k * h * (1 - h); };
       for (const r of act) {
         const ox = (x - r.x) / r.rx, oy = (y - r.y) / r.ry, l = Math.hypot(ox, oy);
-        add((l - r.open) * Math.min(r.rx, r.ry) * (l > 2 ? 1.2 : 1));
-        const P = r.path, n = P.length * r.open;
+        // Primero avanza el túnel y luego se ensancha la cámara.
+        const room = (l - (r.need ? r.open * 2 - 1 : 1)) * Math.min(r.rx, r.ry) * (l > 2 ? 1.2 : 1);
+        add(room); if (r.room !== 'entrada') mc = Math.min(mc, room);
+        const P = r.path, n = P.length * Math.min(1, r.open * 2);
         if (Math.abs(x - r.x) > 22) continue;
         for (let k = 1; k < n; k++) {
           const [ax, ay] = P[k - 1], [bx, by] = P[k], vx = bx - ax, vy = by - ay, t = clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1);
@@ -116,12 +126,31 @@ export class NestView {
           if (e < m + 0.7) add(e);
         }
       }
-      d[j * W + i] = m;
+      d[(j * W + i) * 2] = m; d[(j * W + i) * 2 + 1] = mc;
     }
+    this.dress(c, d);
     const gl = this.s.gl;
     this.s.bindTex(4, this.sdf);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, W, H, 0, gl.RED, gl.FLOAT, d);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, W, H, 0, gl.RG, gl.FLOAT, d);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+  /** Recalcula lo que cuelga de la forma del nido: la masa de hormigas del vivac o las hojas cosidas. */
+  private dress(c: Colony, d: Float32Array): void {
+    const at = (x: number, y: number, k = 0): number => d[(Math.min(this.H - 1, Math.max(0, ((y / NH) * this.H) | 0)) * this.W + Math.min(this.W - 1, Math.max(0, ((x / NW) * this.W) | 0))) * 2 + k];
+    this.mass = []; this.leaves = [];
+    if (c.species === 'eciton') for (let i = 0; i < 2600; i++) {
+      // Sucesión de baja discrepancia: densidad pareja sin rejilla visible.
+      const x = ((i * 0.7548777) % 1) * NW, y = ((i * 0.5698403) % 1) * (NH + 1), e = Math.hypot((x - NW / 2) / (NW * 0.51), (y - NH * 0.42) / (NH * 0.62)), v = at(x, y);
+      if (e > 1 + 0.05 * Math.sin(x * 1.3) || v < 0.15 || (v > 4 && i % 2)) continue;
+      this.mass.push({ x, y, h: 1.57 + Math.sin(i * 7.7) * 0.8 + (i % 2) * 3.14, z: 0.1 + ((i * 0.37) % 1) * 0.7, big: i % 17 === 0 });
+    }
+    if (c.species === 'oecophylla') for (const r of this.rooms) if (r.open >= 1 && r.room !== 'entrada') {
+      const n = Math.round((r.rx + r.ry) * 1.55);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + r.x, x = r.x + Math.cos(a) * (r.rx + 1.15), y = r.y + Math.sin(a) * (r.ry + 1.05);
+        if (at(x, y, 1) > 0.3 && at(x, y) > 0.1) this.leaves.push({ x, y, h: a + 1.57 + Math.sin(i * 5.1) * 0.25, s: 2.3 + ((i * 0.618) % 1) * 0.7, t: (i * 0.377) % 1 });
+      }
+    }
   }
   private route(a: number, b: number): [number, number][] {
     const up = (i: number): number[] => { const r = [i]; while (this.rooms[i].parent >= 0) { i = this.rooms[i].parent; r.push(i); } return r; };
@@ -179,6 +208,13 @@ export class NestView {
         k.load = leaf ? 3 : 1; k.goal = o[R.int(o.length)].i; k.route = { pts: this.route(0, k.goal), k: 0 }; k.id = R.int(1000); this.carriers.push(k);
       }
     }
+    const stay = c.alive ? Math.round(clamp(w.popOf(c) * 0.24, 4, 46)) : 0, indoor = c.sp.castes.findIndex((q) => q.role === 'garden');
+    while (this.house.length < stay) {
+      const n = this.house.length, k = this.newWalker(3000 + n, 0, indoor >= 0 && n % 3 ? indoor : 0, c.id), r = this.pickRoom(c, k), q = this.rooms[r], a = R.range(0, 6.28), e = Math.sqrt(R.next()) * 0.75;
+      k.at = r; k.x = q.x + Math.cos(a) * e * q.rx; k.y = q.y + Math.sin(a) * e * q.ry; k.t = R.range(0, 5); k.h = a; this.house.push(k);
+    }
+    if (this.house.length > stay) this.house.length = stay;
+    for (const k of this.house) this.walk(k, w, c, dt, fightAt);
     for (let i = this.carriers.length - 1; i >= 0; i--) {
       const k = this.carriers[i];
       this.walk(k, w, c, dt, []);
@@ -244,7 +280,7 @@ export class NestView {
       q.push(x, y, zz, h, ph, mv, act, seed, tint[0], tint[1], tint[2], size);
     };
     const T = TINTS[c.id];
-    for (const p of this.plants) (p.m === 0 ? P.fern : p.m === 1 ? P.herb : P.grass[0]).push(p.x, p.y, 0.3, p.r, p.s, p.s, 1, 1, 0.75, 0.8, 0.75, 0);
+    if (c.species !== 'oecophylla' && c.species !== 'eciton') for (const p of this.plants) (p.m === 0 ? P.fern : p.m === 1 ? P.herb : P.grass[0]).push(p.x, p.y, 0.3, p.r, p.s, p.s, 1, 1, 0.75, 0.8, 0.75, 0);
 
     // Contenido de cada cámara.
     const eggs = c.brood.filter((b) => b.p < 0.25), larvae = c.brood.filter((b) => b.p >= 0.25 && b.p < 0.75), pupae = c.brood.filter((b) => b.p >= 0.75);
@@ -267,7 +303,9 @@ export class NestView {
       for (let i = 0; i < lv; i++) { const [x, y] = place(r, i, 16, 0.98); P.cut.push(x, y, 0.55, i * 2.2, 0.7, 0.28, 0, 1, 0.9, 1, 0.85, 0.02); }
     });
     for (const r of this.rooms) if (r.room === 'basurero' && r.open >= 1) for (let i = 0; i < 40; i++) { const [x, y] = place(r, i, 40, 0.85); P.crumb.push(x, y, 0.05 + Math.max(0, 0.4 - i * 0.012), i, 1.5, 1.1, 0, 1, 0.36, 0.28, 0.18, 0); }
+    for (const l of this.leaves) P.dead[l.t > 0.5 ? 1 : 0].push(l.x, l.y, 0.25 + l.t * 0.2, l.h, l.s, l.s, 0, 1, 0.75 + l.t * 0.35, 1.75 + l.t * 0.5, 0.75, 0.05);
     // Paredes vivas del vivac.
+    for (const [i, a] of this.mass.entries()) ant('eciton', a.big ? 1 : 0, a.x, a.y, a.z - 0.5, a.h + 0.06 * Math.sin(s.time * 0.9 + i), i, 0.04, 0, (i * 0.317) % 1, [0.42, 0.3, 0.2], a.big ? 1.5 : 1.25);
     if (c.species === 'eciton') for (const r of this.rooms) if (r.open >= 1 && r.room !== 'entrada') {
       const n = Math.round((r.rx + r.ry) * 6.5);
       for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + r.x, j = 1.02 + ((i * 0.618) % 1) * 0.24; ant('eciton', i % 13 === 0 ? 1 : 0, r.x + Math.cos(a) * r.rx * j, r.y + Math.sin(a) * r.ry * j, 0.35 + ((i * 0.37) % 1) * 0.35, a + 1.57 + Math.sin(i * 7.7) * 0.9 + 0.05 * Math.sin(s.time + i), i, 0.05, 0, (i * 0.317) % 1, T, i % 13 === 0 ? 1.3 : 1.05); }
@@ -277,7 +315,7 @@ export class NestView {
       const qs = { atta: 3.5, eciton: 3.3, solenopsis: 2.7, paraponera: 3, oecophylla: 3 }[c.species], b = Math.sin(s.time * 0.5) * 0.1;
       ant(c.species, -1, Q.x + 0.3, Q.y - 0.2, 0.02, (Q.x > NW / 2 ? 0.25 : 0.2) + b, s.time * 0.8, 0.06, c.invaders > 0 && c.queenHp < c.sp.queenHp * 0.98 ? 2 : 0, 0.4, T, qs);
     }
-    for (const k of [...this.walkers.values(), ...this.carriers]) {
+    for (const k of [...this.walkers.values(), ...this.house, ...this.carriers]) {
       const o = w.colonies[k.col], q = o.sp.castes[k.caste];
       ant(o.species, k.caste, k.x, k.y, 0.02, k.h, k.ph, k.mv, k.load ? 1 : k.act, ((k.id * 0.618) % 1) * 0.99 + (k.foe ? 5 : 0), TINTS[k.col], q.size * 1.05);
       if (k.load === 3) P.cut.push(k.x + Math.cos(k.h) * 0.4, k.y + Math.sin(k.h) * 0.4, 0.28, k.h, 1.25, 1.25, 0.3, 1, 1, 1, 0.95, 0.04);
@@ -310,7 +348,7 @@ export class NestView {
     s.bindTex(0, S ? s.shTex! : s.dummySh); s.bindTex(4, this.sdf);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.tiles);
     const vp = cam.matrix(), tint: V3 = c.species === 'solenopsis' ? [1.15, 0.86, 0.68] : c.species === 'paraponera' ? [0.86, 0.84, 0.76] : c.species === 'eciton' ? [0.72, 0.6, 0.46] : [1, 1, 1];
-    s.common(s.pNest, vp, sh, 0, S, cam.tilt).i('u_sdf', 4).i('u_tile', 1).f('u_size', NW, NH).f('u_px', z).f('u_kind', c.species === 'oecophylla' ? 1 : 0).f('u_soil', ...tint);
+    s.common(s.pNest, vp, sh, 0, S, cam.tilt).i('u_sdf', 4).i('u_tile', 1).f('u_size', NW, NH).f('u_px', z).f('u_kind', { atta: 0, solenopsis: 0, oecophylla: 1, eciton: 2, paraponera: 3 }[c.species]).f('u_soil', ...tint);
     gl.bindVertexArray(this.ground.vao); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0);
     s.common(s.pProp, vp, sh, 0, S, cam.tilt).f('u_wind', 0.5);
     s.common(s.pAnt, vp, sh, 0, S, cam.tilt).f('u_near', clamp((z - 30) / 30, 0, 1));

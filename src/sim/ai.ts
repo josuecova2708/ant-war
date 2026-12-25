@@ -11,7 +11,8 @@ export interface Brain {
   attacking: boolean;
   target: number;
   sinceAttack: number;
-  route: { home: Float32Array; fx: Float32Array; fy: Float32Array } | null;
+  /** Distancias al destino de la mudanza en curso. */
+  route: Float32Array | null;
 }
 export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, route: null });
 

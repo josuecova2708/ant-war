@@ -15,3 +15,11 @@ Decisiones tomadas sin consultar, con su motivo.
    trayecto, visión y olor. Está anotado como simplificación en la enciclopedia.
 7. **Fuentes biológicas.** Solo se citan páginas leídas o resúmenes obtenidos de Europe PMC. Lo que no se pudo verificar se omite.
 8. **TypeScript 5.9** en vez de 7 por compatibilidad con typescript-eslint.
+9. **Equilibrio con el coste de cría.** Los rasgos de cada especie no se tocan para igualarlas: solo se multiplica lo que cuesta criar.
+   `tools/tournament.ts` con `AJUSTE=n` mueve ese coste hacia el 50 % de victorias. Las partidas que nadie decide a los 15 minutos se
+   resuelven por fuerza restante (hormigas valoradas por su coste, comida y salud de la reina).
+10. **IA sin frente ancho.** Probé que la IA volcara todas sus tropas al tener ventaja y que las atacantes esperaran compañía. Con las
+    mismas semillas no se decidían más partidas, así que se quedó la versión simple.
+11. **Un nido distinto por especie.** Tierra para Atta y Solenopsis, raíces para Paraponera, hojas cosidas para Oecophylla y una masa de
+    hormigas colgantes para Eciton. Las obreras de cámara que se ven dentro son decorado: representan a las que nunca salen.
+12. **Rastros más tenues al no pintar.** Tapaban el terreno. Vuelven a su intensidad al elegir una feromona.

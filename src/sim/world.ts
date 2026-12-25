@@ -30,6 +30,8 @@ export interface Colony {
   raft: Raft | null;
   kills: number; lost: number; gathered: number; hatched: number; income: number; hist: number[];
   starve: number;
+  /** Hazañas que cuentan para la campaña. */
+  hunted: number; moves: number; trips: number;
 }
 
 export type PreyKind = 'oruga' | 'escarabajo' | 'saltamontes' | 'arana';
@@ -170,7 +172,7 @@ export class World {
       paint: PAINT_MAX, pop: sp.castes.map(() => 0), inside: 0, invaders: 0, alarm: 0,
       leaves: 0, fungus: c.species === 'atta' ? 26 : 0, gardens: 1,
       venom: 0, cd: 0, emig: null, statary: 0, raft: null,
-      kills: 0, lost: 0, gathered: 0, hatched: 0, income: 0, hist: [], starve: 0,
+      kills: 0, lost: 0, gathered: 0, hatched: 0, income: 0, hist: [], starve: 0, hunted: 0, moves: 0, trips: 0,
     };
     this.colonies.push(col);
     this.computeHome(col);
@@ -224,7 +226,7 @@ export class World {
     const c = (y | 0) * n + (x | 0);
     return !(this.map.block[c] | this.wet[c]);
   }
-  private updateWet(): void {
+  updateWet(): void {
     if (Math.abs(this.water - this.wetAt) < 0.04) return;
     this.wetAt = this.water;
     const h = this.map.height;
@@ -460,7 +462,15 @@ export class World {
     return best;
   }
   private planRaft(c: Colony, x: number, y: number): Raft | null {
-    if (!this.pass(x, y)) return null;
+    if (!this.pass(x, y)) {
+      // Si se señala el agua o el borde, vale la primera orilla más allá.
+      const q = c.nests[0], l = len(x - q.x, y - q.y) || 1, vx = (x - q.x) / l, vy = (y - q.y) / l;
+      let s = 0;
+      while (s < 26 && !this.pass(x, y)) { x += vx * 0.5; y += vy * 0.5; s += 0.5; }
+      if (!this.pass(x, y)) return null;
+      x += this.pass(x + vx, y + vy) ? vx : 0; y += this.pass(x, y + vy) ? vy : 0;
+      if (!this.pass(x, y)) return null;
+    }
     // Desde el destino se retrocede en línea recta hacia el nido: orilla lejana, agua, orilla propia.
     const p = c.nests[0], d = len(p.x - x, p.y - y), ux = (p.x - x) / d, uy = (p.y - y) / d;
     let k = 0, tx = x, ty = y;
@@ -488,7 +498,7 @@ export class World {
     } else if (a.key === 'balsa') {
       c.raft = this.planRaft(c, x, y);
       const r = c.raft!;
-      this.layPath(c, r.lx, r.ly, CH.FOOD, 20, c.home, c.fx, c.fy);
+      this.layPath(c, r.lx, r.ly, CH.FOOD, 60, c.home, c.fx, c.fy);
     } else if (a.key === 'tejer') {
       const p = this.shrubNear(x, y), q = this.map.props[p];
       let bx = q.x + 1.7, by = q.y, bd = INF;
@@ -612,16 +622,20 @@ export class World {
     const e = c.emig!, p = c.nests[0];
     e.t += DT;
     if (this.tick % 20 !== 0 && e.t > DT * 1.5) { this.glide(c); return; }
-    // Camino propio hacia el destino, recalculado cada segundo.
-    const f = c.brain.route ?? (c.brain.route = { home: new Float32Array(this.map.n ** 2), fx: new Float32Array(0), fy: new Float32Array(0) });
-    f.home.fill(INF);
-    this.dial(f.home, [[this.cell(e.x, e.y), 0]], this.map.block, this.wet);
-    if (f.home[this.cell(p.x, p.y)] >= INF || e.t > 120) this.endEmigration(c);
+    const f = this.emigField(c);
+    if (f[this.cell(p.x, p.y)] >= INF || e.t > 120) this.endEmigration(c);
     else this.glide(c);
     c.homeDirty = true;
   }
+  /** Camino propio hacia el destino, recalculado cada segundo. */
+  emigField(c: Colony): Float32Array {
+    const f = c.brain.route ?? (c.brain.route = new Float32Array(this.map.n ** 2));
+    f.fill(INF);
+    this.dial(f, [[this.cell(c.emig!.x, c.emig!.y), 0]], this.map.block, this.wet);
+    return f;
+  }
   private glide(c: Colony): void {
-    const e = c.emig, p = c.nests[0], n = this.map.n, d = c.brain.route?.home;
+    const e = c.emig, p = c.nests[0], n = this.map.n, d = c.brain.route;
     if (!e || !d) return;
     const i = this.cell(p.x, p.y), v = d[i];
     if (v < 12 || len(p.x - e.x, p.y - e.y) < 0.8) { this.endEmigration(c); return; }
@@ -631,7 +645,7 @@ export class World {
     if (this.pass(X, Y)) { p.x = X; p.y = Y; } else { p.x = (i % n) + 0.5; p.y = ((i / n) | 0) + 0.5; }
   }
   private endEmigration(c: Colony): void {
-    c.emig = null; c.statary = 45; c.homeDirty = true;
+    c.emig = null; c.moves++; c.statary = 45; c.homeDirty = true;
     this.emit('nest', c.nests[0].x, c.nests[0].y, 0, c.id);
   }
 
@@ -658,7 +672,7 @@ export class World {
           if (!this.pass(this.x[i], this.y[i])) { this.x[i] = gx; this.y[i] = gy; }
         }
         c.homeDirty = true;
-        if (out) this.emit('raft', gx, gy, 0, c.id);
+        if (out) { c.trips++; this.emit('raft', gx, gy, 0, c.id); }
       } else { r.x += ((gx - r.x) / d) * s; r.y += ((gy - r.y) / d) * s; }
     } else if (r.life < 0 && r.phase === 0) {
       for (let i = 0; i < this.hi; i++) if (this.alive[i] && this.st[i] === ST.RAFT && this.col[i] === c.id) this.st[i] = ST.SEARCH;
@@ -820,7 +834,7 @@ export class World {
     const raft = c.raft;
     if (raft && raft.phase === 0 && raft.life > 25) {
       const d = len(raft.lx - x, raft.ly - y);
-      if (d < 1.5) { if (raft.n < 26) { this.st[i] = ST.RAFT; return; } } else if (d < 12 && nerve < 0.8) { this.turn(i, datan2(raft.ly - y, raft.lx - x), 7); this.move(i, speed); return; }
+      if (d < 1.5) { if (raft.n < 26) { this.st[i] = ST.RAFT; return; } } else if (d < 24 && nerve < 0.8) { this.turn(i, datan2(raft.ly - y, raft.lx - x), 7); this.move(i, speed); return; }
     }
     if (!guard) {
       const si = this.srcCell[cell];
@@ -928,7 +942,7 @@ export class World {
     if (this.timer[i] < 1.2 || this.cd[i] > 0) return;
     this.cd[i] = k.cd * this.rng.range(0.85, 1.2);
     const def = this.insideOf[o.id];
-    if (def.length && !this.rng.chance(0.1)) {
+    if (def.length && !this.rng.chance(0.2)) {
       const j = def[this.rng.int(def.length)];
       if (this.alive[j] && this.st[j] === ST.INSIDE) { this.hurt(i, j, 1); return; }
     }
@@ -971,13 +985,13 @@ export class World {
   private damage(i: number, c: Colony): number {
     const sp = c.sp, k = sp.castes[this.caste[i]];
     let d = k.dmg * (1 + Math.min(sp.mobMax, this.ally[i] * sp.mob));
-    if (c.species === 'oecophylla' && c.home[this.cell(this.x[i], this.y[i])] < 170) d *= 1.3;
+    if (c.species === 'oecophylla' && c.home[this.cell(this.x[i], this.y[i])] < 150) d *= 1.25;
     return d * this.rng.range(0.8, 1.2);
   }
   private hurt(i: number, j: number, mul: number): void {
     const a = this.colonies[this.col[i]], b = this.colonies[this.col[j]];
     let d = this.damage(i, a) * mul;
-    if (b.species === 'oecophylla' && b.home[this.cell(this.x[j], this.y[j])] < 170) d *= 0.75;
+    if (b.species === 'oecophylla' && b.home[this.cell(this.x[j], this.y[j])] < 150) d *= 0.8;
     this.hp[j] -= d;
     const sting = a.species === 'paraponera' && (a.venom > 0 || this.rng.chance(0.12));
     if (sting) this.stun[j] = Math.max(this.stun[j], a.venom > 0 ? 1.8 : 0.8);
@@ -1052,6 +1066,7 @@ export class World {
   // ---------- Presas ----------
   private killPrey(p: Prey, c: Colony): void {
     this.prey.splice(this.prey.indexOf(p), 1);
+    c.hunted++;
     this.emit('preydeath', p.x, p.y, p.h, c.id, 0, Object.keys(PREY).indexOf(p.kind));
     this.putSource({ ...newSource('carne', p.x, p.y, PREY[p.kind].meat, 0, -1, Object.keys(PREY).indexOf(p.kind)), seen: 1 << c.id });
     this.indexSources();

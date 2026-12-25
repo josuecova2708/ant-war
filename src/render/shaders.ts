@@ -1,7 +1,9 @@
 /** Iluminación común: sol o luna con sombras, cielo hemisférico, brillo de quitina y corrección gamma 2. */
 const LIT = `
 uniform vec3 u_sunDir, u_sunCol, u_sky, u_gnd, u_viewDir;
-uniform float u_time, u_rain, u_shK;
+uniform float u_time, u_rain, u_shK, u_night;
+/** Visión nocturna: los colores se apagan hacia el azul de la luna. */
+vec3 moon(vec3 c){ return mix(c, dot(c, vec3(0.35, 0.5, 0.15)) * vec3(0.66, 0.92, 1.2), u_night * 0.55); }
 uniform mat4 u_shMat;
 uniform sampler2DShadow u_shadow;
 float shadowAt(vec3 wp, float nl){
@@ -115,7 +117,7 @@ void main(){
     c *= 1.0 + u_near * (0.3 * (g - 0.5) + 0.24 * (g2 - 0.5));
     n = normalize(n + u_near * 0.22 * (vec3(g, g2, 0.5) - 0.5));
   }
-  o = vec4(tone(lit(c, n, v_wp, v_c.a, 0.0) + c * c * 0.05), 1.0);
+  o = vec4(tone(lit(c, n, v_wp, v_c.a, 0.0) + c * c * (0.05 + 0.3 * u_night)), 1.0);
 }`;
 
 export const PROP_VS = `${HEAD}
@@ -143,8 +145,8 @@ void main(){
   float g = vnoise(v_wp.xy * 9.0 + v_wp.z * 7.0), g2 = vnoise(v_wp.xy * 31.0 - v_wp.z * 23.0);
   vec3 c = v_c.rgb * v_t * (0.84 + 0.2 * g + 0.14 * g2);
   n = normalize(n + 0.16 * (vec3(g, g2, 0.5) - 0.5));
-  float gl = clamp(v_c.a + u_rain * 0.35, 0.0, 1.0);
-  vec3 r = lit(c, n, v_wp, gl, v_x.x > 0.0 ? 0.65 : 0.0);
+  float gl = clamp(v_c.a + u_rain * 0.2, 0.0, 1.0);
+  vec3 r = lit(moon(c), n, v_wp, gl, v_x.x > 0.0 ? 0.65 : 0.0);
   r += c * c * v_x.y;
   o = vec4(tone(r), 1.0);
 }`;
@@ -174,10 +176,20 @@ void main(){
   c *= mix(1.0, 0.72, v_c.b);
   float dh = v_wp.z - u_water, shore = smoothstep(0.75, 0.02, dh);
   c *= mix(vec3(1.0), vec3(0.5, 0.52, 0.5), shore * 0.85);
-  c *= 1.0 - 0.28 * u_rain;
-  float gloss = max(shore * 0.55, u_rain * 0.45) * (0.45 + 0.55 * t.a);
+  c = moon(c);
+  // Lluvia: el suelo se oscurece y los charcos aparecen en las zonas bajas de la trama.
+  vec2 pw = mat2(0.8, 0.6, -0.6, 0.8) * w + 1.5 * vec2(vnoise(w * 0.7), vnoise(w * 0.7 + 8.0));
+  float pud = u_rain * smoothstep(0.7, 0.8, vnoise(pw * 0.21 + 4.0) * 0.6 + vnoise(pw * 0.55) * 0.28 + (1.0 - t.a) * 0.22 - sa * 0.1) * (1.0 - mo * 0.8);
+  c *= 1.0 - 0.36 * u_rain; c *= 1.0 - 0.45 * pud;
+  float gloss = max(shore * 0.55, u_rain * 0.2) * (0.35 + 0.65 * t.a) * (1.0 - pud);
+  n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pud * 0.9));
   if (dh < 0.0) { float k = vnoise(w * 1.1 + u_time * 0.25) * vnoise(w * 1.3 - u_time * 0.2 + 9.0); c *= 0.62; c += vec3(0.03, 0.05, 0.035) * smoothstep(0.3, 0.42, k) * smoothstep(0.55, 0.43, k) * smoothstep(-1.4, 0.0, dh); }
   vec3 r = lit(c, n, v_wp, gloss * 0.6, 0.0);
+  if (pud > 0.02) {
+    vec2 g = w * 1.7, id = floor(g), f = fract(g) - 0.5; float tt = fract(u_time * 1.1 + h21(id)), rr = length(f - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.5);
+    float ring = smoothstep(0.05, 0.0, abs(rr - tt * 0.42)) * (1.0 - tt);
+    r += u_sky * pud * (0.10 + 0.14 * vnoise(w * 0.8 + u_time * 0.15) + 0.55 * ring);
+  }
   float edge = min(min(w.x, w.y), min(u_n - w.x, u_n - w.y));
   // Feromonas: cada una con su trama.
   if (u_phOn > 0.0 && edge > 0.0) {
@@ -187,12 +199,13 @@ void main(){
       float fl = 0.65 + 0.35 * vnoise(w * 1.6 + vec2(u_time * 0.5, -u_time * 0.35));
       vec2 g1 = fract(w * 1.25 + vec2(0.0, 0.5) * mod(floor(w.x * 1.25), 2.0)) - 0.5;
       vec2 g2 = fract(w * 4.0 + vec2(0.0, 0.5) * mod(floor(w.x * 4.0), 2.0)) - 0.5;
-      float dots = mix(smoothstep(0.3, 0.16, length(g1)), smoothstep(0.3, 0.12, length(g2)) * 0.75, smoothstep(26.0, 60.0, u_px)) * (0.55 + 0.45 * sin(u_time * 2.5 + (w.x + w.y) * 0.9));
+      float dots = mix(smoothstep(0.24, 0.1, length(g1)) * 0.8, smoothstep(0.3, 0.12, length(g2)) * 0.75, smoothstep(22.0, 50.0, u_px)) * (0.55 + 0.45 * sin(u_time * 2.5 + (w.x + w.y) * 0.9));
       vec2 q = w * 0.95; float zig = abs(fract(q.y + abs(fract(q.x) - 0.5) - u_time * 0.35) - 0.5);
       vec2 q3 = w * 3.0; float zig3 = abs(fract(q3.y + abs(fract(q3.x) - 0.5) - u_time * 0.8) - 0.5);
       float spikes = mix(smoothstep(0.17, 0.08, zig), smoothstep(0.17, 0.06, zig3) * 0.6, smoothstep(26.0, 60.0, u_px));
       float waves = smoothstep(0.62, 0.95, sin(length(fract(w / 3.0) - 0.5) * 22.0 - u_time * 2.4) * 0.5 + 0.5);
-      r *= 1.0 - 0.42 * min(1.0, sum) * u_phOn;
+      fl *= mix(1.0, 0.6, u_night);
+      r *= 1.0 - 0.34 * min(1.0, sum) * u_phOn;
       r += u_phOn * vec3(0.52, 0.66, 0.06) * p.r * fl * (0.26 + 1.0 * dots);
       r += u_phOn * vec3(0.95, 0.12, 0.05) * p.g * fl * (0.28 + 0.95 * spikes);
       r += u_phOn * vec3(0.36, 0.16, 0.95) * p.b * fl * (0.3 + 0.95 * waves);
@@ -206,20 +219,25 @@ void main(){
 export const WATER_VS = `in vec3 a_pos; uniform mat4 u_vp; uniform float u_water, u_n; out vec3 v_wp; void main(){ v_wp = vec3((a_pos.xy) * u_n, u_water); gl_Position = u_vp * vec4(v_wp, 1.0); }`;
 export const WATER_FS = `${LIT}
 in vec3 v_wp; out vec4 o; uniform sampler2D u_height; uniform float u_n, u_px;
-float hgt(vec2 p){ return vnoise(p * 0.9 + vec2(u_time * 0.32, u_time * 0.21)) + 0.6 * vnoise(p * 1.9 - vec2(u_time * 0.41, -u_time * 0.3)) + 0.3 * vnoise(p * 4.3 + vec2(-u_time * 0.6, u_time * 0.5)); }
+// Suma de ondas dirigidas sobre un dominio deformado: sin la rejilla del ruido de valor.
+float hgt(vec2 p){
+  vec2 q = p + 1.3 * vec2(vnoise(p * 0.33 + u_time * 0.06), vnoise(p * 0.33 + 9.0 - u_time * 0.05));
+  float t = u_time, h = sin(dot(q, vec2(0.9, 0.44)) * 1.3 + t * 0.9) + 0.75 * sin(dot(q, vec2(-0.5, 0.87)) * 2.1 + t * 1.2) + 0.5 * sin(dot(q, vec2(0.98, -0.2)) * 3.1 - t * 1.6 + 2.0 * vnoise(p * 0.5)) + 0.34 * sin(dot(q, vec2(0.6, 0.8)) * 5.3 + t * 2.1 + 3.0 * vnoise(p * 0.8));
+  return 0.95 + 0.37 * h * (0.55 + 0.6 * vnoise(p * 0.22 - t * 0.04));
+}
 void main(){
   vec2 w = v_wp.xy; float d = v_wp.z - texture(u_height, w / u_n).r;
   if (d < 0.0) discard;
-  float e = 0.12, h = hgt(w); vec3 n = normalize(vec3(h - hgt(w + vec2(e, 0)), h - hgt(w + vec2(0, e)), e * 7.0));
+  float e = 0.12, h = hgt(w); vec3 n = normalize(vec3(h - hgt(w + vec2(e, 0)), h - hgt(w + vec2(0, e)), e * 7.0)); n = normalize(vec3(n.xy * 0.55, n.z));
   if (u_rain > 0.05) { vec2 g = w * 1.1, id = floor(g), f = fract(g) - 0.5; float t = fract(u_time * 0.9 + h21(id)); float r = length(f + (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.5); float k = sin((r - t * 0.5) * 60.0) * smoothstep(0.09, 0.0, abs(r - t * 0.5)) * (1.0 - t) * u_rain; n = normalize(n + vec3(normalize(f + 0.001) * k * 0.7, 0.0)); }
   float k = smoothstep(0.0, 1.5, d);
-  vec3 c = mix(vec3(0.12, 0.27, 0.21), vec3(0.02, 0.085, 0.1), k);
+  vec3 c = mix(vec3(0.13, 0.25, 0.17), vec3(0.018, 0.1, 0.1), k) * (0.8 + 0.28 * h) * (1.0 - 0.45 * u_rain) * mix(vec3(1.0), vec3(0.55, 0.7, 1.0), u_night);
   float nl = max(dot(n, u_sunDir), 0.0), sh = shadowAt(v_wp, 1.0);
   vec3 r = c * (u_sunCol * nl * (0.35 + 0.65 * sh) + u_sky * 1.3);
   vec3 hv = normalize(u_sunDir + u_viewDir);
-  r += u_sunCol * pow(max(dot(n, hv), 0.0), 260.0) * 1.1 * sh;
+  r += u_sunCol * (pow(max(dot(n, hv), 0.0), 900.0) * 0.5 + pow(max(dot(n, hv), 0.0), 90.0) * 0.045) * sh;
   float fr = 0.05 + 0.95 * pow(1.0 - max(dot(n, u_viewDir), 0.0), 3.0);
-  r += u_sky * fr * 1.1 + u_sky * smoothstep(0.62, 0.95, h * 0.55) * 0.14;
+  r += u_sky * fr * 1.1 + u_sky * smoothstep(1.2, 2.0, h) * 0.1;
   float edge = 0.09 + 0.05 * sin(u_time * 1.1 + vnoise(w * 0.8) * 8.0), foam = smoothstep(edge, edge * 0.25, d) * (0.45 + 0.55 * vnoise(w * 5.0 + u_time * 0.4));
   float line = smoothstep(0.035, 0.0, abs(d - 0.24 - 0.05 * sin(u_time * 0.8 + w.x * 0.5))) * vnoise(w * 3.0) * 0.45;
   r = mix(r, (u_sunCol * 0.45 + u_sky) * 0.9, clamp(foam * 0.5 + line * 0.5, 0.0, 1.0));
@@ -277,17 +295,34 @@ void main(){
   float strata = vnoise(vec2(w.x * 0.09, w.y * 0.55 + vnoise(w * 0.12) * 3.0));
   vec3 top = vec3(0.27, 0.2, 0.135), low = vec3(0.44, 0.3, 0.2);
   vec3 soil = mix(top, low, smoothstep(0.05, 0.75, depth + (strata - 0.5) * 0.35)) * (0.72 + 0.5 * strata) * (0.55 + 0.9 * A.a) * u_soil;
-  if (u_kind > 0.5) soil = mix(vec3(0.24, 0.36, 0.12), vec3(0.4, 0.5, 0.2), strata) * (0.6 + 0.7 * vnoise(vec2(w.x * 0.8 + w.y * 0.8, (w.x - w.y) * 6.0)));
+  bool leaf = u_kind > 0.5 && u_kind < 1.5, biv = u_kind > 1.5 && u_kind < 2.5;
+  if (u_kind > 2.5) {
+    // Raíces del árbol a cuyo pie se excava el nido.
+    float q0 = abs(vnoise(vec2(w.x * 0.16 + vnoise(w * 0.2) * 0.9, w.y * 0.045)) - 0.5) * (1.0 + depth * 2.2), q1 = abs(vnoise(vec2(w.x * 0.33 + 9.0 + vnoise(w * 0.3), w.y * 0.08 + 4.0)) - 0.5) * (1.0 + depth * 5.0);
+    float rt = max(smoothstep(0.045, 0.02, q0), smoothstep(0.03, 0.01, q1) * 0.8);
+    soil = mix(soil, vec3(0.34, 0.25, 0.17) * (0.55 + 0.75 * vnoise(vec2(w.x * 7.0, w.y * 0.8))) * (1.0 - 0.6 * smoothstep(0.012, 0.04, q0) * step(0.02, q1)), rt * 0.85);
+  }
+  float dc = texture(u_sdf, uv).g + rough * 0.6, bough = 0.0;
+  if (biv) soil = mix(vec3(0.2, 0.12, 0.07), vec3(0.1, 0.06, 0.04), vnoise(w * 2.3));
+  if (leaf) {
+    // Copa del árbol desenfocada, con claros de luz; los pasillos son ramas.
+    mat2 M = mat2(0.8, 0.6, -0.6, 0.8); vec2 ww = w + 2.2 * vec2(vnoise(w * 0.21), vnoise(w * 0.21 + 7.0));
+    float b0 = (vnoise(ww * 0.16 + 3.0) + vnoise(M * ww * 0.19)) * 0.5, b1 = vnoise(M * ww * 0.4 + 11.0) * 0.6 + vnoise(M * M * ww * 0.33 + 5.0) * 0.4;
+    soil = mix(vec3(0.07, 0.13, 0.08), vec3(0.25, 0.37, 0.15), smoothstep(0.25, 0.85, b0 * 0.65 + b1 * 0.35)) * (1.15 - 0.55 * depth);
+    soil += vec3(0.22, 0.27, 0.1) * smoothstep(0.6, 0.85, b1) * (1.0 - depth);
+    bough = smoothstep(0.1, -0.02, d) * smoothstep(-0.05, 0.1, dc);
+  }
   float wall = smoothstep(-0.06, 0.1, d);
   vec3 floorC = mix(soil * vec3(0.5, 0.45, 0.42), B.rgb * soil * 1.4, 0.35) * (0.55 + 0.9 * texture(u_tile, vec3(w / 5.0, 2.0)).a) + 0.012;
-  if (u_kind > 0.5) floorC = mix(vec3(0.3, 0.34, 0.16), vec3(0.62, 0.6, 0.46), smoothstep(0.35, 0.75, vnoise(w * 0.9) * 0.6 + vnoise(vec2(w.x * 9.0 + w.y * 3.0, w.y * 1.5)) * 0.4)) * 0.62;
+  if (leaf) floorC = mix(vec3(0.3, 0.34, 0.16), vec3(0.62, 0.6, 0.46), smoothstep(0.35, 0.75, vnoise(w * 0.9) * 0.6 + vnoise(vec2(w.x * 9.0 + w.y * 3.0, w.y * 1.5)) * 0.4)) * 0.62;
   vec3 n = normalize(vec3(-g * smoothstep(-1.1, 0.0, d) * smoothstep(0.5, 0.05, d) * 1.7, 1.0));
   n = normalize(n + vec3(A.a - 0.5, B.a - 0.5, 0.0) * 0.35);
   vec3 c = mix(floorC, soil, wall);
-  float ao = mix(0.5 + 0.5 * smoothstep(0.0, -1.5, d), 1.0, wall);
+  if (leaf) { vec3 bark = vec3(0.42, 0.31, 0.21) * (0.6 + 0.6 * vnoise(vec2(dot(w, vec2(-g.y, g.x)) * 0.9, d * 14.0))); c = mix(c, bark, bough); n = mix(n, normalize(vec3(g * smoothstep(-0.55, 0.0, d) * 1.3, 1.0)), bough); }
+  float ao = mix(0.5 + 0.5 * smoothstep(0.0, -1.5, d), 1.0, max(wall, bough));
   // El borde superior del corte proyecta sombra sobre el piso.
   float up = texture(u_sdf, uv + vec2(-0.5, -0.65) / u_size).r;
-  float shade = mix(1.0, 0.45 + 0.55 * smoothstep(0.35, -0.45, up), 1.0 - wall);
+  float shade = mix(1.0, 0.45 + 0.55 * smoothstep(0.35, -0.45, up), (1.0 - wall) * (1.0 - bough));
   vec3 L = normalize(vec3(-0.5, -0.6, 0.75));
   float nl = max(dot(n, L), 0.0);
   vec3 r = c * c * (u_sunCol * nl * shade * ao + u_sky * ao);
@@ -295,6 +330,14 @@ void main(){
   r *= mix(1.0, 0.55, smoothstep(0.35, 4.5, d) * wall);
   vec2 q = abs(uv - 0.5) * 2.0; r *= 1.0 - 0.75 * smoothstep(0.75, 1.12, max(q.x, q.y));
   // Sobre la superficie: resplandor de la hora del día.
-  if (w.y < 0.35 + rough) { float g0 = smoothstep(-7.0, 0.4, w.y); r = mix(vec3(0.003, 0.006, 0.004), vec3(0.045, 0.075, 0.03), g0 * g0) + vec3(0.05, 0.09, 0.02) * smoothstep(0.75, 0.0, abs(w.y - 0.1 - rough)); }
+  if (biv) {
+    // El vivac cuelga de un tronco caído; alrededor solo hay penumbra.
+    float e1 = length((w - vec2(u_size.x * 0.5, u_size.y * 0.42)) / vec2(u_size.x * 0.51, u_size.y * 0.62)) + rough * 0.05, out1 = smoothstep(0.97, 1.03, e1);
+    float grain = vnoise(vec2(w.x * 0.35, w.y * 3.2 + vnoise(w * 0.3) * 2.0));
+    vec3 dim = vec3(0.012, 0.014, 0.008) + vec3(0.02, 0.03, 0.012) * vnoise(w * 0.22);
+    r = mix(r, dim, out1 * wall);
+    float lg = smoothstep(0.55, -0.25, w.y - 0.3 + sin(w.x * 0.13) * 0.5 + rough);
+    r = mix(r, vec3(0.085, 0.055, 0.032) * (0.35 + 1.0 * grain) * (0.5 + 0.5 * smoothstep(-7.0, 0.0, w.y)), lg);
+  } else if (!leaf && w.y < 0.35 + rough) { float g0 = smoothstep(-7.0, 0.4, w.y); r = mix(vec3(0.003, 0.006, 0.004), vec3(0.045, 0.075, 0.03), g0 * g0) + vec3(0.05, 0.09, 0.02) * smoothstep(0.75, 0.0, abs(w.y - 0.1 - rough)); }
   o = vec4(tone(r), 1.0);
 }`;
