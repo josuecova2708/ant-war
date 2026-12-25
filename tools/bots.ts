@@ -4,6 +4,7 @@ import type { Colony, World } from '../src/sim/world.ts';
 import { MIXES, army, gathered, route, stage, useAbility } from '../src/sim/ai.ts';
 import { len } from '../src/sim/math.ts';
 import { known } from '../src/sim/lore.ts';
+import { perkById } from '../src/sim/perks.ts';
 
 export type BotId = 'pasivo' | 'recolector' | 'agresivo' | 'agresivo200' | 'competente';
 export const BOT_IDS: BotId[] = ['pasivo', 'recolector', 'agresivo', 'agresivo200', 'competente'];
@@ -51,6 +52,8 @@ function competent(w: World, c: Colony, m: Mem, o: Colony | undefined): void {
   feed(w, c, 2, 20);
   if (c.cd <= 0) useAbility(w, c, o ?? null, me);
   if (!o) return;
+  // Adaptaciones: las dos primeras para crecer y las demás para la guerra, si hay de ese tipo.
+  if (c.offer) { const want = c.perks.length < 2 ? 0 : 1; go({ t: 'adapt', col: c.id, id: c.offer.find((id) => perkById(c.species, id)!.style === want) ?? c.offer[0] }); }
   // Explora: primero hacia el lado contrario del mapa y luego hacia zonas sin ver.
   if (!c.scout && w.time > 25 && w.time > m.look) {
     m.look = w.time + (c.intel[o.id].nest ? 90 : 25);

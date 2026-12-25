@@ -7,8 +7,8 @@ import { loadWorld, saveWorld } from '../src/sim/save.ts';
 
 const base: WorldSetup = { seed: 5, biome: 'selva', calm: true, fog: false, spiders: 0, prey: 0, colonies: [{ species: 'atta', ai: false, scale: 3 }, { species: 'atta', ai: false }] };
 const run = (w: World, s: number): void => { for (let i = 0; i < s * 20; i++) w.step(); };
-const muster = (two = false, foeScale = 1): World => {
-  const w = new World({ ...base, colonies: [base.colonies[0], { ...base.colonies[1], scale: foeScale }] }), [a, b] = w.colonies;
+const muster = (two = false, foeScale = 1, seed = 5): World => {
+  const w = new World({ ...base, seed, colonies: [base.colonies[0], { ...base.colonies[1], scale: foeScale }] }), [a, b] = w.colonies;
   a.mix = [2, 8, 1]; run(w, 5);
   const p = stage(w, a, b, two ? -0.9 : 0)!, q = two ? stage(w, a, b, 0.9) : null;
   w.commands.push({ t: 'rally', col: 0, k: 0, x: p.x, y: p.y });
@@ -48,12 +48,23 @@ describe('reunión y asalto', () => {
     expect(a.flags[0].n).toBeGreaterThan(4);
   });
   it('entrar por dos lados cuenta como pinza y hace más daño', () => {
-    const w = muster(true, 0.4), [a, b] = w.colonies;
-    expect(a.flags.length).toBe(2);
+    // Varias semillas: con una sola pasaba por suerte. Hacen falta tres dentro por cada lado.
+    let both = 0;
+    for (const seed of [5, 6, 7, 8, 9]) {
+      const w = muster(true, 0.4, seed), [a, b] = w.colonies;
+      expect(a.flags.length).toBe(2);
+      w.commands.push({ t: 'assault', col: 0, foe: 1 });
+      let pincer = false, gn = [0, 0];
+      for (let i = 0; i < 900 && b.alive; i++) { w.step(); if (a.strike) { pincer ||= a.strike.pincer; gn = a.strike.gn; } }
+      const ok = gn[0] >= 3 && gn[1] >= 3;
+      expect(pincer).toBe(ok); if (ok) both++;
+    }
+    expect(both).toBeGreaterThanOrEqual(2);
+  });
+  it('desde un solo lado no hay pinza', () => {
+    const w = muster(false, 0.4), [a, b] = w.colonies;
     w.commands.push({ t: 'assault', col: 0, foe: 1 });
-    let pincer = false;
-    for (let i = 0; i < 900 && b.alive; i++) { w.step(); pincer ||= !!a.strike?.pincer; }
-    expect(pincer).toBe(true);
+    for (let i = 0; i < 900 && b.alive; i++) { w.step(); expect(!!a.strike?.pincer).toBe(false); }
   });
   it('avisa de la columna antes de que llegue', () => {
     const w = muster(), [, b] = w.colonies;
@@ -74,8 +85,8 @@ describe('reunión y asalto', () => {
   it('una partida guardada con el formato 1 se sigue pudiendo jugar', () => {
     const a = new World({ seed: 3, biome: 'selva', colonies: [{ species: 'atta', human: true }, { species: 'eciton' }] }); run(a, 30);
     const d = JSON.parse(JSON.stringify(saveWorld(a)));
-    d.v = 1; delete d.ants.ord;
-    for (const c of d.colonies) { for (const k of ['flags', 'strike', 'threat', 'muster', 'door', 'fog', 'intel', 'scout', 'seeds']) delete c[k]; delete c.brain.since; delete c.brain.rest; }
+    d.v = 1; delete d.ants.ord; delete d.ants.dot;
+    for (const c of d.colonies) { for (const k of ['flags', 'strike', 'threat', 'muster', 'door', 'fog', 'intel', 'scout', 'seeds', 'xp', 'level', 'perks', 'offer', 'spare', 'cry', 'harm']) delete c[k]; delete c.brain.since; delete c.brain.rest; delete c.brain.look; delete c.brain.looks; delete c.brain.style; }
     const b = loadWorld(d); run(b, 200);
     expect(b.time).toBeGreaterThan(200);
     expect(b.colonies.every((c) => Number.isFinite(c.food))).toBe(true);

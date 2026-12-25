@@ -63,3 +63,15 @@ Decisiones tomadas sin consultar, con su motivo.
 33. **Explorar es un punto, no un rastro.** Salen cinco forrajeras, llegan, se abren en abanico y buscan por su cuenta. Solo huyen si una rival
     casi las toca: si huían al verla nunca llegaban a encontrar el nido.
 34. **Fallo corregido en el guardado:** a mitad de una mudanza de legionarias, el olor del nido se recalculaba desde otra posición.
+35. **La pinza se mide por las marcas.** Antes se comparaba la dirección en la boca del nido, donde todas las rutas ya se han juntado:
+    fallaba en 3 de 5 semillas y la prueba solo acertaba con una. Ahora cuenta desde qué lado sale cada columna, si entran tres por cada una.
+36. **Adaptaciones con datos, no con casos sueltos.** `src/sim/perks.ts` describe las 40 como cambios sobre una lista de reglas. Guardar
+    solo exige los nombres elegidos. Las partidas de formatos anteriores siguen sin ellas.
+37. **Cada oferta trae los dos estilos,** crecer y guerra, mientras queden de ambos.
+38. **La guerra perdía contra crecer.** En la primera versión, crecer ganaba 31 de 32 en tejedoras y 27 de 32 en legionarias. La comida daba
+    casi toda la experiencia, así que crecer también adelantaba las elecciones. Ahora cuentan también el tiempo, las bajas y la exploración,
+    y la IA guerrera ataca con menos ventaja.
+39. **Textos corregidos al comprobar las fuentes.** No se encontró respaldo para el robo de cría de Solenopsis ni para los equipos de carga
+    de Eciton, y se quitaron. Cada adaptación separa el hecho real de lo que hace en el juego.
+40. **La partida se detiene al elegir, pero no a mitad de un trazo.** Las cartas esperan a que se suelte el dedo y no aceptan toques durante
+    un tercio de segundo.

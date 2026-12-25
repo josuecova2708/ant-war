@@ -9,6 +9,8 @@ import { LEVY, ORD, breach, dropFlag, gatherR, launch, marchSpeed, raiding, reac
 import type { Flag, Strike, Threat } from './war.ts';
 import { SCOUTS, fogSide, newIntel, stepLore } from './lore.ts';
 import type { Intel, Scout } from './lore.ts';
+import { NO_MODS, adapt, offer } from './perks.ts';
+import type { Mods } from './perks.ts';
 
 export const HZ = 20;
 export const DT = 1 / HZ;
@@ -42,6 +44,10 @@ export interface Colony {
   /** Nidos con los que se calculó el olor colonial: durante una mudanza van un poco por detrás. */
   seeds: [number, number][];
   fog: Float32Array; intel: Intel[]; scout: Scout | null;
+  /** Experiencia, hitos alcanzados, adaptaciones elegidas y las tres que esperan respuesta. */
+  xp: number; level: number; perks: string[]; offer: string[] | null; mods: Mods; spare: boolean; cry: number;
+  /** Bajas que le ha causado cada colonia. */
+  harm: number[];
 }
 
 export type PreyKind = 'oruga' | 'escarabajo' | 'saltamontes' | 'arana';
@@ -62,9 +68,10 @@ export type Command =
   | { t: 'unrally'; col: number; k: number }
   | { t: 'assault'; col: number; foe: number }
   | { t: 'retreat'; col: number }
-  | { t: 'scout'; col: number; x: number; y: number };
+  | { t: 'scout'; col: number; x: number; y: number }
+  | { t: 'adapt'; col: number; id: string };
 
-export type EventKind = 'bite' | 'death' | 'hatch' | 'store' | 'leaf' | 'alarm' | 'queen' | 'raft' | 'nest' | 'preydeath' | 'invade' | 'ability' | 'thunder' | 'sting' | 'hop' | 'launch' | 'retreat' | 'warn' | 'pincer' | 'found';
+export type EventKind = 'bite' | 'death' | 'hatch' | 'store' | 'leaf' | 'alarm' | 'queen' | 'raft' | 'nest' | 'preydeath' | 'invade' | 'ability' | 'thunder' | 'sting' | 'hop' | 'launch' | 'retreat' | 'warn' | 'pincer' | 'found' | 'offer' | 'adapt' | 'heir';
 export interface GameEvent { k: EventKind; x: number; y: number; h: number; col: number; caste: number; sp: number }
 
 export interface ColonySetup { species: SpeciesId; human?: boolean; difficulty?: Difficulty; food?: number; scale?: number; ai?: boolean }
@@ -79,6 +86,8 @@ export interface WorldSetup {
   storms?: number;
   /** Con niebla: cada colonia solo conoce lo que han visto sus hormigas. */
   fog?: boolean;
+  /** Sin adaptaciones: partidas de formatos anteriores. */
+  plain?: boolean;
 }
 
 export const PAINT_MAX = 100;
@@ -129,6 +138,8 @@ export class World {
   ally = new Uint8Array(MAX_ANTS);
   /** Orden de grupo que sigue: ver ORD en war.ts. */
   ord = new Uint8Array(MAX_ANTS);
+  /** Daño de veneno que aún le queda por sufrir. */
+  dot = new Float32Array(MAX_ANTS);
   /** Posición previa al último paso, para interpolar al dibujar. */
   ox = new Float32Array(MAX_ANTS);
   oy = new Float32Array(MAX_ANTS);
@@ -198,6 +209,7 @@ export class World {
       venom: 0, cd: 0, emig: null, statary: 0, raft: null,
       kills: 0, lost: 0, gathered: 0, hatched: 0, income: 0, hist: [], starve: 0, hunted: 0, moves: 0, trips: 0, flags: [], strike: null, threat: null, muster: 0, door: 0, seeds: [],
       fog: new Float32Array(fogSide(n) ** 2), intel: this.setup.colonies.map(newIntel), scout: null,
+      xp: 0, level: 0, perks: [], offer: null, mods: { ...NO_MODS }, spare: false, cry: 0, harm: this.setup.colonies.map(() => 0),
     };
     this.colonies.push(col);
     this.computeHome(col);
@@ -219,9 +231,9 @@ export class World {
     const p = c.nests[this.nest[i]];
     this.x[i] = this.ox[i] = p.x; this.y[i] = this.oy[i] = p.y;
     this.h[i] = this.rng.range(-PI, PI);
-    this.st[i] = ST.INSIDE; this.col[i] = c.id; this.hp[i] = c.sp.castes[k].hp;
+    this.st[i] = ST.INSIDE; this.col[i] = c.id; this.hp[i] = this.hpOf(c, k);
     this.load[i] = 0; this.timer[i] = wait; this.cd[i] = 0; this.stun[i] = 0; this.energy[i] = 60;
-    this.tk[i] = 0; this.mem[i] = 0; this.side[i] = this.rng.sign(); this.ally[i] = 0; this.ord[i] = 0;
+    this.tk[i] = 0; this.mem[i] = 0; this.side[i] = this.rng.sign(); this.ally[i] = 0; this.ord[i] = 0; this.dot[i] = 0;
     c.pop[k]++;
     return i;
   }
@@ -375,6 +387,12 @@ export class World {
     if (this.events.length >= 400) this.events.splice(0, 200);
   }
 
+  hpOf(c: Colony, k: number): number { return c.sp.castes[k].hp * (c.sp.castes[k].role === 'guard' ? c.mods.guardHp : 1); }
+  costOf(c: Colony, k: number): number { return c.sp.castes[k].cost * (c.sp.castes[k].role === 'guard' ? c.mods.guardCost : k === 0 ? c.mods.cheap : 1); }
+  abilityCost(c: Colony): number { return c.sp.ability.cost * (c.sp.ability.key === 'tejer' ? c.mods.nestCheap : 1); }
+  maxPop(c: Colony): number { return c.sp.maxPop + c.mods.pop; }
+  private levy(c: Colony): number { return c.mods.levy >= 0 ? c.mods.levy : LEVY[c.species]; }
+  gardenCap(c: Colony): number { return c.gardens * (c.mods.larder ? 68 : 45); }
   popOf(c: Colony): number { let s = 0; for (const v of c.pop) s += v; return s; }
 
   private stepWeather(): void {
@@ -443,7 +461,7 @@ export class World {
 
   private evaporate(c: Colony): void {
     const which = Math.floor(this.tick / 5) % 2, n = this.map.n, wash = 1 - this.rain * 0.011;
-    const rate = [0.9935 * wash, 0.989 * wash, 0.9955 * wash];
+    const rate = [(1 - 0.0065 * (1 - c.mods.trailKeep)) * wash, 0.989 * wash, 0.9955 * wash];
     for (let k = 0; k < 3; k++) {
       const a = c.ph[k], r = rate[k];
       if (which === 0) { for (let i = 0; i < a.length; i++) if (a[i] !== 0) { const v = a[i] * r; a[i] = v < 0.02 ? 0 : v; } } else {
@@ -478,6 +496,7 @@ export class World {
     else if (c.t === 'unrally') dropFlag(this, co, c.k);
     else if (c.t === 'assault') launch(this, co, c.foe);
     else if (c.t === 'retreat') retreat(this, co);
+    else if (c.t === 'adapt') adapt(this, co, c.id);
     else if (this.pass(c.x, c.y)) { co.scout = { x: c.x, y: c.y, t: 0, n: 0, sent: 0 }; this.warField(co, 3); }
   }
   private brush(x: number, y: number, r: number, f: (i: number, q: number) => void): void {
@@ -494,7 +513,8 @@ export class World {
   abilityBlock(c: Colony, x: number, y: number): string {
     const a = c.sp.ability;
     if (c.cd > 0) return `Lista en ${Math.ceil(c.cd)} s`;
-    if (c.food < a.cost) return `Faltan ${Math.ceil(a.cost - c.food)} de comida`;
+    const price = this.abilityCost(c);
+    if (c.food < price) return `Faltan ${Math.ceil(price - c.food)} de comida`;
     if (a.key === 'jardin' && c.gardens >= 6) return 'Ya hay seis jardines';
     if (a.key === 'emigrar') {
       if (c.emig) return 'El vivac ya está en marcha';
@@ -551,7 +571,7 @@ export class World {
   private ability(c: Colony, x: number, y: number): void {
     if (this.abilityBlock(c, x, y)) return;
     const a = c.sp.ability;
-    c.food -= a.cost; c.cd = a.cooldown;
+    c.food -= this.abilityCost(c); c.cd = a.cooldown * (c.mods.nomad || c.mods.raft ? 0.5 : 1);
     if (a.key === 'jardin') c.gardens++;
     else if (a.key === 'ponzona') c.venom = 15;
     else if (a.key === 'emigrar') {
@@ -609,11 +629,18 @@ export class World {
     c.alarm = c.invaders > 0 ? 6 : Math.max(0, c.alarm - dt);
     stepWar(this, c, dt);
     stepLore(this, c, dt);
+    c.cry = Math.max(0, c.cry - dt);
+    c.xp += 0.2 * dt;
+    if (!this.setup.plain) offer(this, c);
+    const M = c.mods;
+    if (M.tox && c.invaders) for (const i of [...this.invadersOf[c.id]]) if (this.alive[i]) { this.hp[i] -= M.tox * dt; if (this.hp[i] <= 0) { c.kills++; this.kill(i); } }
+    if (M.honey) this.store(c, M.honey * dt * c.nests.filter((p) => p.build >= 1).length);
+    if (M.larder && c.food < 18 && c.fungus > 14) { c.fungus -= 1.1 * dt; c.food += 2.2 * dt; }
     c.income *= 0.985;
     // Los jardines convierten hojas en hongo y el hongo en comida.
     if (c.species === 'atta') {
       const tend = clamp((this.roleCount(c, 'garden') + c.inside * 0.2) / (3 + c.fungus * 0.07), 0.25, 1);
-      const cap = c.gardens * 45, eat = Math.min(c.leaves, (0.5 + c.fungus * 0.03) * dt * tend);
+      const cap = this.gardenCap(c), eat = Math.min(c.leaves, (0.5 + c.fungus * 0.03) * dt * tend);
       c.leaves -= eat;
       c.fungus = clamp(c.fungus + eat * 0.6 - c.fungus * 0.0045 * dt, 3, cap);
       const made = c.fungus * 0.034 * dt * tend;
@@ -621,9 +648,9 @@ export class World {
     }
     c.food -= pop * sp.upkeep * dt;
     // Reina.
-    const calmQueen = !c.emig, boost = c.species === 'eciton' ? (c.statary > 0 ? 1.35 : 0.85) : 1;
+    const calmQueen = !c.emig || M.nomad > 0, boost = c.species === 'eciton' ? (c.statary > 0 ? 1.35 : 0.85) : 1;
     c.layT -= dt * boost;
-    if (c.layT <= 0 && calmQueen && c.food > 10 && c.brood.length < this.broodCap(c) && pop + c.brood.length < sp.maxPop) {
+    if (c.layT <= 0 && calmQueen && c.food > 10 && c.brood.length < this.broodCap(c) && pop + c.brood.length < this.maxPop(c)) {
       const w = this.pickCaste(c);
       if (w >= 0) { c.brood.push({ c: w, p: 0 }); c.layT = sp.layTime; }
     }
@@ -633,9 +660,9 @@ export class World {
     const care = clamp(nurses / (1 + c.brood.length * 0.3), 0.45, 1);
     for (let i = c.brood.length - 1; i >= 0; i--) {
       const b = c.brood[i], k = sp.castes[b.c], larva = b.p >= 0.25 && b.p < 0.75;
-      let dp = (dt / k.time) * care;
+      let dp = (dt / k.time) * care * M.brood;
       if (larva) {
-        const need = k.cost * dp * 2;
+        const need = this.costOf(c, b.c) * dp * 2;
         const ration = clamp(c.food / 25, 0.06, 1);
         dp *= ration;
         c.food = Math.max(0, c.food - need * ration);
@@ -657,7 +684,7 @@ export class World {
     } else c.starve = 0;
     for (const p of c.nests) {
       if (p.build < 1) {
-        p.build = Math.min(1, p.build + dt / 14);
+        p.build = Math.min(1, p.build + dt / (14 * (M.nestCheap < 1 ? 0.5 : 1)));
         if (p.build >= 1) { c.homeDirty = true; this.emit('nest', p.x, p.y, 0, c.id); }
       } else if (!c.invaders) p.hp = Math.min(p.maxHp, p.hp + dt);
     }
@@ -671,7 +698,7 @@ export class World {
     if (!c.human) v *= HARVEST[c.difficulty];
     const cap = this.foodCap(c);
     if (c.food < cap) c.food = Math.min(cap, c.food + v);
-    c.gathered += v; c.income += v * 0.03;
+    c.gathered += v; c.income += v * 0.03; c.xp += v * 0.3;
   }
   /** La reina pone la casta más atrasada respecto a la proporción pedida. */
   private pickCaste(c: Colony): number {
@@ -713,7 +740,7 @@ export class World {
     if (this.pass(X, Y)) { p.x = X; p.y = Y; } else { p.x = (i % n) + 0.5; p.y = ((i / n) | 0) + 0.5; }
   }
   private endEmigration(c: Colony): void {
-    c.emig = null; c.moves++; c.statary = 45; c.homeDirty = true;
+    c.emig = null; c.moves++; c.statary = c.mods.nomad ? 12 : 45; c.homeDirty = true;
     this.emit('nest', c.nests[0].x, c.nests[0].y, 0, c.id);
   }
 
@@ -790,6 +817,7 @@ export class World {
   private stepAnt(i: number): void {
     const c = this.colonies[this.col[i]], sp = c.sp, k = sp.castes[this.caste[i]], rng = this.rng;
     if (this.cd[i] > 0) this.cd[i] -= DT;
+    if (this.dot[i] > 0) { const q = Math.min(this.dot[i], 2.4 * DT); this.dot[i] -= q; this.hp[i] -= q; if (this.hp[i] <= 0) { this.kill(i); return; } }
     if (this.stun[i] > 0) { this.stun[i] -= DT; return; }
     let st = this.st[i];
     if (st === ST.INSIDE) { this.stepInside(i, c); return; }
@@ -799,20 +827,21 @@ export class World {
     const x = this.x[i], y = this.y[i], cell = this.cell(x, y), n = this.map.n;
     if (this.wet[cell]) {
       // Sorprendida por la crecida. Las hormigas de fuego flotan; el resto se agota.
-      if (c.species !== 'solenopsis') this.hp[i] -= 1.6 * DT; else this.hp[i] -= 0.15 * DT;
+      if (!c.mods.float) this.hp[i] -= (c.species !== 'solenopsis' ? 1.6 : 0.15) * DT;
       if (this.hp[i] <= 0) { this.kill(i); return; }
       const p = c.nests[0];
       let gx = p.x - x, gy = p.y - y, bh = this.map.height[cell];
       for (let q = 0; q < 8; q++) { const j = this.cell(x + NX[q] * 3, y + NY[q] * 3); if (this.map.height[j] > bh + 0.05) { bh = this.map.height[j]; gx = NX[q]; gy = NY[q]; } }
       this.turn(i, datan2(gy, gx), 3);
-      const s = k.speed * 0.4 * DT, X = x + dcos(this.h[i]) * s, Y = y + dsin(this.h[i]) * s;
+      const s = k.speed * (c.mods.float ? 0.8 : 0.4) * DT, X = x + dcos(this.h[i]) * s, Y = y + dsin(this.h[i]) * s;
       if (X > 1.5 && Y > 1.5 && X < n - 1.5 && Y < n - 1.5) { this.x[i] = X; this.y[i] = Y; }
       return;
     }
-    const nightMul = 1 + (sp.night - 1) * this.night;
+    const M = c.mods, nightMul = 1 + ((sp.night - 1) * (1 - M.night) + M.dark - 1) * this.night;
     let speed = k.speed * nightMul * (1 - this.rain * 0.15);
-    if (this.load[i] > 0) speed *= 0.86;
+    if (this.load[i] > 0) speed *= 0.86 * M.loadSpeed; else if (M.memory && this.mem[i]) speed *= 1.4;
     const food = c.ph[0], att = c.ph[1], dang = c.ph[2];
+    if (food[cell] > 2) speed *= M.trailSpeed;
     const guard = k.role === 'guard', hd = c.home[cell];
     const nerve = ((this.gen[i] * 7919 + i * 104729) % 100) / 100;
 
@@ -826,7 +855,9 @@ export class World {
         const near = hd < 130, mine = this.pAlly + k.dmg * this.hp[i];
         const rank = this.ord[i] === ORD.SCOUT ? 0 : this.ord[i];
         if (st === ST.MARCH && this.timer[i] > 0) return this.march(i, c);
-        const brave = near || rank > 0 || att[cell] > 4 || (guard ? mine * 1.7 > this.pFoe : nerve < sp.courage && mine * 1.05 > this.pFoe);
+        // El veneno en el aire ahuyenta a las obreras: solo aguantan las soldado y las que van en columna.
+        const cowed = !near && !guard && !rank && this.colonies[this.col[e]].mods.aura > 0;
+        const brave = !cowed && (near || rank > 0 || att[cell] > 4 || (guard ? mine * 1.7 > this.pFoe : nerve < sp.courage && mine * 1.05 > this.pFoe));
         if (brave && !(this.load[i] > 0 && !near)) { st = this.st[i] = ST.FIGHT; this.tk[i] = 1; this.tgt[i] = e; this.tgen[i] = this.gen[e]; } else if (st !== ST.FLEE) { st = this.st[i] = ST.FLEE; this.timer[i] = 2.2; }
         if (att[cell] < 7) att[cell] += 1.6;
       } else if (this.prey.length && !raiding(this.ord[i])) {
@@ -834,7 +865,7 @@ export class World {
         for (const p of this.prey) { const d = len(p.x - x, p.y - y); if (d < bd) { bd = d; b = p; } }
         if (b) {
           const spider = b.kind === 'arana', hunt = sp.diet.carne > 0 && !(this.load[i] > 0);
-          const power = this.pAlly + k.dmg * this.hp[i];
+          const power = (this.pAlly + k.dmg * this.hp[i]) * M.prey;
           const dare = guard || hunt ? power * (spider ? 0.5 : 2.4) * (guard ? 1.5 : 1) * (1 + sp.courage) > b.hp * (PREY[b.kind].dmg + 1) || hd < 100 : false;
           if (dare && dang[cell] < 6 && this.ord[i] !== ORD.SCOUT) {
             st = this.st[i] = ST.FIGHT; this.tk[i] = 2; this.tgt[i] = b.id;
@@ -864,7 +895,7 @@ export class World {
       if (!s || s.max <= 0 || s.amount < 0.1) { this.st[i] = ST.SEARCH; this.mem[i] = 0; return; }
       this.turn(i, datan2(s.y - y, s.x - x), 8);
       if (this.timer[i] <= 0) {
-        const q = Math.min(k.carry, s.amount);
+        const q = Math.min(k.carry * M.carry, s.amount);
         s.amount -= q; this.load[i] = q; this.loadKind[i] = FOOD_KINDS.indexOf(s.kind);
         this.mx[i] = s.x; this.my[i] = s.y; this.mem[i] = s.amount > 2 ? 1 : 0;
         this.st[i] = ST.RETURN;
@@ -898,7 +929,7 @@ export class World {
     }
 
     // SEARCH y PATROL
-    if (c.flags.length && (this.tick + i) % 20 === 0 && !this.ord[i] && (guard || nerve < LEVY[c.species])) {
+    if (c.flags.length && (this.tick + i) % 20 === 0 && !this.ord[i] && (guard || nerve < this.levy(c))) {
       // Cerca de la marca acude directa; desde lejos pasa antes por el nido y sale en cuadrilla.
       if (c.flags.some((f) => len(f.x - x, f.y - y) < 14)) { if (this.enlist(i, c, guard, nerve)) { this.st[i] = ST.MARCH; this.timer[i] = 0; return; } } else if (hd < INF && this.load[i] <= 0) { this.st[i] = ST.RETURN; return; }
     }
@@ -928,7 +959,7 @@ export class World {
       if (this.mem[i]) {
         const d = len(this.mx[i] - x, this.my[i] - y);
         if (d < 2.2) this.mem[i] = 0;
-        else if (food[cell] < 1) this.turn(i, datan2(this.my[i] - y, this.mx[i] - x) + rng.range(-0.5, 0.5), 3);
+        else if (food[cell] < 1 || M.memory) this.turn(i, datan2(this.my[i] - y, this.mx[i] - x) + rng.range(-0.5, 0.5), 3);
       }
     }
     if ((this.tick + i) % 2 === 0) {
@@ -961,7 +992,7 @@ export class World {
   /** Camino a la marca, espera en ella y marcha de asalto. */
   private march(i: number, c: Colony): void {
     const o = this.ord[i], x = this.x[i], y = this.y[i], rng = this.rng, k = c.sp.castes[this.caste[i]];
-    const wet = (1 + (c.sp.night - 1) * this.night) * (1 - this.rain * 0.15);
+    const wet = (1 + ((c.sp.night - 1) * (1 - c.mods.night) + c.mods.dark - 1) * this.night) * (1 - this.rain * 0.15);
     if (this.timer[i] > 0) this.timer[i] -= DT;
     if (o === 0) { this.release(i); return; }
     if (o === ORD.SCOUT) {
@@ -975,6 +1006,8 @@ export class World {
     if (go ? !c.strike : !f) { this.release(i); return; }
     if (f && len(f.x - x, f.y - y) < gatherR(f)) {
       // En la marca se tocan las antenas y giran despacio, atentas.
+      const full = this.hpOf(c, this.caste[i]);
+      if (c.mods.camp && this.hp[i] < full) this.hp[i] = Math.min(full, this.hp[i] + full * 0.04 * DT);
       if ((this.tick + i) % 14 === 0) this.turn(i, this.h[i] + rng.range(-1.6, 1.6), 22);
       if ((this.tick + i) % 40 < 9) this.move(i, k.speed * 0.3);
       return;
@@ -987,7 +1020,7 @@ export class World {
   }
   /** Quien puede pelear acude a la marca con menos gente. */
   private enlist(i: number, c: Colony, guard: boolean, nerve: number): boolean {
-    if (!c.flags.length || this.ord[i] || !(guard || nerve < LEVY[c.species])) return false;
+    if (!c.flags.length || this.ord[i] || !(guard || nerve < this.levy(c))) return false;
     const k = c.flags.length > 1 && c.flags[1].called < c.flags[0].called ? 1 : 0;
     this.ord[i] = ORD.FLAG + k; c.flags[k].called++;
     return true;
@@ -1002,8 +1035,8 @@ export class World {
     c.nests.forEach((p, q) => { const d = len(p.x - this.x[i], p.y - this.y[i]); if (p.build >= 1 && d < bd) { bd = d; b = q; } });
     this.nest[i] = b;
     if (this.load[i] > 0) {
-      const kind = FOOD_KINDS[this.loadKind[i]], v = this.load[i] * c.sp.diet[kind];
-      if (kind === 'follaje') { c.leaves = Math.min(60 * c.gardens, c.leaves + v); c.gathered += v * 0.5; } else this.store(c, v);
+      const kind = FOOD_KINDS[this.loadKind[i]], v = this.load[i] * c.sp.diet[kind] * (kind === 'carne' ? c.mods.meat : kind === 'nectar' ? c.mods.nectar : 1);
+      if (kind === 'follaje') { c.leaves = Math.min(60 * c.gardens, c.leaves + v); c.gathered += v * 0.5; c.xp += v * 0.12; } else this.store(c, v);
       this.load[i] = 0;
       this.emit('store', c.nests[b].x, c.nests[b].y, 0, c.id);
     }
@@ -1013,7 +1046,8 @@ export class World {
   private stepInside(i: number, c: Colony): void {
     const k = c.sp.castes[this.caste[i]], p = c.nests[Math.min(this.nest[i], c.nests.length - 1)];
     this.x[i] = p.x; this.y[i] = p.y;
-    if (this.hp[i] < k.hp && c.food > 0) this.hp[i] = Math.min(k.hp, this.hp[i] + k.hp * 0.03 * DT);
+    const full = this.hpOf(c, this.caste[i]);
+    if (this.hp[i] < full && c.food > 0) this.hp[i] = Math.min(full, this.hp[i] + full * 0.03 * DT);
     if (c.invaders > 0) {
       const inv = this.invadersOf[c.id];
       if (this.cd[i] <= 0 && inv.length) {
@@ -1021,7 +1055,7 @@ export class World {
         this.cd[i] = k.cd * this.rng.range(0.85, 1.2);
         // Divididas entre dos entradas, cada defensora llega tarde a la mitad de los golpes.
         const s = this.colonies[this.col[j]].strike;
-        if (this.alive[j]) this.hurt(i, j, s?.pincer && s.foe === c.id ? 0.85 : 1.4);
+        if (this.alive[j]) this.hurt(i, j, s?.pincer && s.foe === c.id ? 0.85 : 1.4 * c.mods.nestDef);
       }
       return;
     }
@@ -1035,6 +1069,8 @@ export class World {
       e.sent++; this.ord[i] = ORD.SCOUT; this.st[i] = ST.MARCH; this.timer[i] = 0;
     } else if (call) {
       if (c.door <= 0) { this.timer[i] = 0.3; return; }
+      const f = c.flags[this.ord[i] - ORD.FLAG];
+      if (f && c.mods.barracks) c.nests.forEach((q, m) => { if (q.build >= 1 && len(q.x - f.x, q.y - f.y) < len(c.nests[this.nest[i]].x - f.x, c.nests[this.nest[i]].y - f.y)) this.nest[i] = m; });
       this.st[i] = ST.MARCH; this.timer[i] = 0; } else if (k.role === 'forage') {
       const need = Math.max(1, c.brood.length * 0.16 - this.roleCount(c, 'garden') * 0.5);
       if (c.inside <= need || (c.emig && this.rng.chance(0.8))) return;
@@ -1090,6 +1126,13 @@ export class World {
   }
 
   private fall(o: Colony, by: Colony | null): void {
+    if (o.mods.queen2 && !o.spare) {
+      // Otra reina ocupa su lugar y las asaltantes salen despedidas en la confusión.
+      o.spare = true; o.queenHp = o.sp.queenHp * 0.5;
+      for (const i of this.invadersOf[o.id]) if (this.alive[i] && this.st[i] === ST.INVADE) { this.eject(i, o.nests[0].x, o.nests[0].y); this.st[i] = this.ord[i] ? ST.MARCH : ST.RETURN; this.stun[i] = 2.5; }
+      this.emit('heir', o.nests[0].x, o.nests[0].y, 0, o.id);
+      return;
+    }
     o.alive = false; o.queenHp = 0; o.raft = null; o.emig = null; o.flags.length = 0; o.strike = null; o.threat = null;
     const p = o.nests[0];
     this.emit('queen', p.x, p.y, 0, o.id);
@@ -1104,21 +1147,51 @@ export class World {
 
   private damage(i: number, c: Colony): number {
     const sp = c.sp, k = sp.castes[this.caste[i]];
-    let d = k.dmg * (1 + Math.min(sp.mobMax, this.ally[i] * sp.mob));
-    if (c.species === 'oecophylla' && c.home[this.cell(this.x[i], this.y[i])] < 150) d *= 1.25;
+    const M = c.mods, cell = this.cell(this.x[i], this.y[i]), hd = c.home[cell];
+    let d = k.dmg * (1 + Math.min(sp.mobMax + M.mob * 8, this.ally[i] * (sp.mob + M.mob)));
+    if (c.species === 'oecophylla' && hd < Math.max(150, M.homeR)) d *= 1.25;
+    if (hd < M.homeR) d *= M.homeDmg;
+    if (M.turf > 1 && c.ph[0][cell] > 1.2) d *= M.turf;
+    if (M.raid > 1 && raiding(this.ord[i])) d *= M.raid;
+    if (M.dark > 1) d *= 1 + (M.dark - 1) * this.night;
     return d * this.rng.range(0.8, 1.2);
   }
   private hurt(i: number, j: number, mul: number): void {
     const a = this.colonies[this.col[i]], b = this.colonies[this.col[j]];
     let d = this.damage(i, a) * mul;
-    if (b.species === 'oecophylla' && b.home[this.cell(this.x[j], this.y[j])] < 150) d *= 0.8;
+    if (b.species === 'oecophylla' && b.home[this.cell(this.x[j], this.y[j])] < Math.max(150, b.mods.homeR)) d *= 0.8;
+    if (this.load[j] > 0) d *= b.mods.loadArmor;
+    if (b.mods.aura) d *= 0.75;
+    const M = a.mods;
+    if (M.grudge > 1 && a.harm[b.id] > 4) d *= M.grudge;
     // Por la espalda se golpea mejor: rodear a la rival compensa.
     if (this.outside(j) && this.outside(i) && dcos(datan2(this.y[i] - this.y[j], this.x[i] - this.x[j]) - this.h[j]) < -0.2) d *= 1.35;
     this.hp[j] -= d;
-    const sting = a.species === 'paraponera' && (a.venom > 0 || this.rng.chance(0.12));
+    const sting = a.species === 'paraponera' && (a.venom > 0 || this.rng.chance(Math.max(0.12, M.stun)));
     if (sting) this.stun[j] = Math.max(this.stun[j], a.venom > 0 ? 1.8 : 0.8);
     if (this.outside(j)) this.emit(sting ? 'sting' : 'bite', this.x[j], this.y[j], this.h[i], this.col[i], this.caste[i]);
-    if (this.hp[j] <= 0) { a.kills++; this.kill(j); }
+    if (M.pin && this.rng.chance(M.pin)) this.stun[j] = Math.max(this.stun[j], 0.5);
+    if (M.dot) this.dot[j] = Math.min(8, this.dot[j] + M.dot);
+    if (this.outside(j)) {
+      if (M.splash && a.sp.castes[this.caste[i]].role === 'guard') this.around(this.x[j], this.y[j], 1.5, (q) => { if (q !== j && this.col[q] === b.id) { this.hp[q] -= d * M.splash; if (this.hp[q] <= 0) this.slay(a, b, q); } });
+      if (b.mods.call && b.cry <= 0) {
+        b.cry = 1.5;
+        this.around(this.x[j], this.y[j], b.mods.call, (q) => { if (this.col[q] === b.id && this.load[q] <= 0 && (this.st[q] === ST.SEARCH || this.st[q] === ST.PATROL || (this.st[q] === ST.FLEE && this.ord[q] === 0))) { this.st[q] = ST.FIGHT; this.tk[q] = 1; this.tgt[q] = i; this.tgen[q] = this.gen[i]; } });
+      }
+    }
+    if (this.hp[j] <= 0 && this.alive[j]) this.slay(a, b, j);
+  }
+  private slay(a: Colony, b: Colony, j: number): void {
+    a.kills++; b.harm[a.id]++; a.xp += b.sp.castes[this.caste[j]].cost * 0.9;
+    this.kill(j);
+  }
+  /** Recorre las hormigas de fuera que están a menos de r. */
+  private around(x: number, y: number, r: number, f: (j: number) => void): void {
+    const H = this.hN, x0 = Math.max(0, ((x - r) / HCELL) | 0), x1 = Math.min(H - 1, ((x + r) / HCELL) | 0), y0 = Math.max(0, ((y - r) / HCELL) | 0), y1 = Math.min(H - 1, ((y + r) / HCELL) | 0);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) for (let q = this.hStart[cy * H + cx]; q < this.hStart[cy * H + cx + 1]; q++) {
+      const j = this.hItems[q];
+      if (this.alive[j] && this.outside(j) && len(this.x[j] - x, this.y[j] - y) < r) f(j);
+    }
   }
 
   kill(i: number): void {
@@ -1142,8 +1215,9 @@ export class World {
       if (!prey) { this.calm(i, c); return; }
       tx = prey.x; ty = prey.y; reach += PREY[prey.kind].size * 0.42;
     }
+    if (c.mods.reach && !prey && k.role === 'guard') reach += c.mods.reach;
     const d = len(tx - x, ty - y);
-    if (d > c.sp.sense * 2.4) { this.calm(i, c); return; }
+    if (d > c.sp.sense * 2.4 + c.mods.call) { this.calm(i, c); return; }
     this.turn(i, datan2(ty - y, tx - x), 12);
     const cell = this.cell(x, y);
     if ((this.tick + i) % 10 === 0) {
@@ -1155,7 +1229,7 @@ export class World {
     if (this.cd[i] > 0) return;
     this.cd[i] = k.cd * this.rng.range(0.85, 1.2);
     if (prey) {
-      prey.hp -= this.damage(i, c);
+      prey.hp -= this.damage(i, c) * c.mods.prey;
       if (c.venom > 0) prey.stun = 1.5;
       this.emit(c.species === 'paraponera' ? 'sting' : 'bite', tx - (tx - x) * 0.4, ty - (ty - y) * 0.4, this.h[i], c.id, this.caste[i]);
       if (prey.hp <= 0) this.killPrey(prey, c);
@@ -1188,7 +1262,7 @@ export class World {
   // ---------- Presas ----------
   private killPrey(p: Prey, c: Colony): void {
     this.prey.splice(this.prey.indexOf(p), 1);
-    c.hunted++;
+    c.hunted++; c.xp += 4;
     this.emit('preydeath', p.x, p.y, p.h, c.id, 0, Object.keys(PREY).indexOf(p.kind));
     this.putSource({ ...newSource('carne', p.x, p.y, PREY[p.kind].meat, 0, -1, Object.keys(PREY).indexOf(p.kind)), seen: 1 << c.id });
     this.indexSources();

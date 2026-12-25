@@ -34,7 +34,7 @@ Problema: el jugador influye poco y hay ratos vacíos. El arte y las animaciones
 | 0 | `tools/agency.ts`: bots con órdenes de jugador y línea base | cerrada |
 | 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | cerrada |
 | 2 | Niebla, última información vista y exploradoras dirigidas | cerrada |
-| 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | pendiente |
+| 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | cerrada |
 | 4 | Lugares neutrales, eventos anunciados y final de temporada | pendiente |
 | 5 | Efecto visible de cada acción, resumen final y expedición | pendiente |
 
@@ -58,3 +58,10 @@ largo sin bajas entre las dos colonias.
 | 0 (línea base) | 4/20 | 6/20 | 0/20 | 4/20 | 6/20 (3) | 130 s | 11/20 |
 | 1 | 3/20 | 7/20 | 1/20 | 3/20 | 13/40 (12) | 121 s | 38/40 |
 | 2 | 8/20 | 8/20 | 0/20 | 3/20 | 7/20 (6) | 77 s | 19/20 |
+| 3 | 3/20 | 5/20 | 0/20 | 1/20 | 7/20 (7) | 79 s | 19/20 |
+
+Desde la fase 3 se mide también el tramo vacío: lo que pasa sin bajas, avisos, asaltos, hallazgos, adaptaciones ni eventos. Pintar
+rastros no cuenta. En el competente queda en 70 s, con 3,9 elecciones por partida y una duración mediana de 5,8 min.
+
+Estilos en la fase 3 (`tools/styles.ts 22`, 44 partidas espejo por especie, crecer contra guerra). Gana la guerra: atta 27, eciton 23,
+solenopsis 28, paraponera 25, oecophylla 21. Con tan pocas partidas el margen es de unas 7 victorias.

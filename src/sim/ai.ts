@@ -2,6 +2,7 @@ import type { Colony, World } from './world.ts';
 import { dcos, dsin, datan2, len } from './math.ts';
 import { strikeBlock } from './war.ts';
 import { known, visible } from './lore.ts';
+import { perkById } from './perks.ts';
 import type { SpeciesId } from './species.ts';
 
 /**
@@ -19,10 +20,12 @@ export interface Brain {
   rest: number;
   /** Próxima salida de exploradoras y cuántas van. */
   look: number; looks: number;
+  /** Estilo al que tiende: 0 crecer, 1 guerra, -1 sin decidir. */
+  style: number;
   /** Distancias al destino de la mudanza en curso. */
   route: Float32Array | null;
 }
-export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, since: 0, rest: 0, look: 40, looks: 0, route: null });
+export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, since: 0, rest: 0, look: 40, looks: 0, style: -1, route: null });
 
 interface Level { every: number; trails: number; edge: number; first: number; ability: number; /** Probabilidad de atacar por dos lados. */ pincer: number; /** Segundos entre asaltos. */ rest: number; /** Segundos entre salidas de exploradoras. */ scout: number }
 const LEVELS: Level[] = [
@@ -45,7 +48,7 @@ export function army(w: World, c: Colony): number {
   c.sp.castes.forEach((k, i) => {
     const part = k.role === 'guard' ? 1 : k.role === 'forage' ? 0.75 * c.sp.courage : 0;
     // Raíz de vida por daño: aproxima el valor en combate de grupos (ley lineal con números).
-    s += w.colonies[c.id].pop[i] * part * Math.sqrt((k.hp * k.dmg) / k.cd);
+    s += w.colonies[c.id].pop[i] * part * Math.sqrt((w.hpOf(c, i) * k.dmg) / k.cd);
   });
   return s * (1 + c.sp.mobMax * 0.7);
 }
@@ -63,14 +66,15 @@ export function think(w: World, c: Colony): void {
     const d = c.home[w.cell(c.intel[o.id].x, c.intel[o.id].y)];
     if (d < fd) { fd = d; foe = o; }
   }
+  if (c.offer) choose(w, c);
   campaign(w, c, foe, fd, L);
   explore(w, c, L);
 
   const wantWar = b.attacking || t > L.first * 0.6 || c.alarm > 0 || !!c.threat;
   let mix = MIXES[c.species][wantWar ? 'war' : 'grow'];
   // Para pagar una obra la colonia deja de poner huevos un rato.
-  const save = !b.attacking && c.cd <= 0 && c.brood.length > 3 && c.difficulty > 0 && c.food < c.sp.ability.cost + 8
-    && ((c.species === 'atta' && c.gardens < 6 && c.fungus > c.gardens * 45 * 0.85) || (c.species === 'oecophylla' && c.nests.length < 5 && w.popOf(c) > 25 + c.nests.length * 22));
+  const save = !b.attacking && c.cd <= 0 && c.brood.length > 3 && c.difficulty > 0 && c.food < w.abilityCost(c) + 8
+    && ((c.species === 'atta' && c.gardens < 6 && c.fungus > w.gardenCap(c) * 0.85) || (c.species === 'oecophylla' && c.nests.length < 5 && w.popOf(c) > 25 + c.nests.length * 22));
   if (save) mix = mix.map(() => 0);
   if (mix.some((v, i) => v !== c.mix[i])) w.commands.push({ t: 'mix', col: c.id, mix: mix.slice() });
 
@@ -94,6 +98,13 @@ export function think(w: World, c: Colony): void {
   if (c.cd <= 0 && w.rng.chance(L.ability)) useAbility(w, c, foe, me);
 }
 
+/** Elige sobre todo dentro de su estilo; la fácil elige al azar. */
+function choose(w: World, c: Colony): void {
+  const b = c.brain, list = c.offer!.map((id) => perkById(c.species, id)!);
+  if (b.style < 0) b.style = w.rng.int(2);
+  const fit = list.filter((p) => p.style === b.style), pick = c.difficulty > 0 && fit.length && w.rng.chance(0.85) ? fit : list;
+  w.commands.push({ t: 'adapt', col: c.id, id: pick[w.rng.int(pick.length)].id });
+}
 /** Fuerza que se le calcula a una rival con lo último que se vio de ella. */
 export function guess(w: World, c: Colony, o: Colony): number {
   return army(w, o) * Math.min(1.5, c.intel[o.id].pop / Math.max(1, w.popOf(o)));
@@ -116,7 +127,7 @@ export function gathered(w: World, c: Colony): number {
   let s = 0;
   for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && (w.ord[i] === 1 || w.ord[i] === 2)) {
     const f = c.flags[w.ord[i] - 1], k = c.sp.castes[w.caste[i]];
-    if (f && len(w.x[i] - f.x, w.y[i] - f.y) < 7) s += Math.sqrt((k.hp * k.dmg) / k.cd);
+    if (f && len(w.x[i] - f.x, w.y[i] - f.y) < 7) s += Math.sqrt((w.hpOf(c, w.caste[i]) * k.dmg) / k.cd);
   }
   return s * (1 + c.sp.mobMax * 0.7);
 }
@@ -133,7 +144,9 @@ export function stage(w: World, c: Colony, foe: Colony, turn: number, r = 30): {
  * Guerra: reunir lejos de la rival, salir todas a la vez y volver si sale mal. Antes las tropas llegaban de una en una por el rastro
  * y morían en la puerta; esperar no ayudaba porque esperaban dentro del alcance de las defensoras.
  */
-function campaign(w: World, c: Colony, foe: Colony | null, fd: number, L: Level): void {
+function campaign(w: World, c: Colony, foe: Colony | null, fd: number, L0: Level): void {
+  // Cada adaptación de guerra la hace fiarse más de sus fuerzas; quien crece espera a ser más grande.
+  const fierce = c.perks.reduce((s, id) => s + (perkById(c.species, id)?.style ?? 0), 0), L = { ...L0, edge: L0.edge * (1 - 0.07 * fierce), first: L0.first * (c.brain.style === 1 ? 0.9 : 1) };
   const b = c.brain, t = w.time, me = c.nests[0], go = (k: Parameters<World['commands']['push']>[0]): void => { w.commands.push(k); };
   const clear = (): void => { for (let k = c.flags.length - 1; k >= 0; k--) go({ t: 'unrally', col: c.id, k }); b.since = 0; };
   if (c.strike) {
@@ -201,7 +214,7 @@ export function useAbility(w: World, c: Colony, foe: Colony | null, me: { x: num
   const go = (x: number, y: number): void => { if (!w.abilityBlock(c, x, y)) w.commands.push({ t: 'ability', col: c.id, x, y }); };
   switch (c.sp.ability.key) {
     case 'jardin':
-      if (c.fungus > c.gardens * 45 * 0.8 && c.food > 64) go(me.x, me.y);
+      if (c.fungus > w.gardenCap(c) * 0.8 && c.food > 64) go(me.x, me.y);
       break;
     case 'ponzona': {
       let f = 0;
@@ -210,7 +223,7 @@ export function useAbility(w: World, c: Colony, foe: Colony | null, me: { x: num
       break;
     }
     case 'tejer': {
-      if (c.food < 50) break;
+      if (c.food < w.abilityCost(c) + 5) break;
       let best = -1, bv = 1e9;
       w.map.props.forEach((p, i) => {
         if (p.kind !== 'arbusto') return;

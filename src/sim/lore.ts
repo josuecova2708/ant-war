@@ -22,13 +22,13 @@ export const visible = (w: World, c: Colony, x: number, y: number): boolean => w
 /** El valor guardado es el segundo de la última visita más uno; 0 es desconocido. */
 function reveal(w: World, c: Colony, x: number, y: number, r: number): void {
   const s = fogSide(w.map.n), v = w.time + 1, x0 = Math.max(0, ((x - r) / FOG) | 0), x1 = Math.min(s - 1, ((x + r) / FOG) | 0), y0 = Math.max(0, ((y - r) / FOG) | 0), y1 = Math.min(s - 1, ((y + r) / FOG) | 0);
-  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (len((i + 0.5) * FOG - x, (j + 0.5) * FOG - y) < r + 0.6) c.fog[j * s + i] = v;
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (len((i + 0.5) * FOG - x, (j + 0.5) * FOG - y) < r + 0.6) { if (c.fog[j * s + i] === 0) c.xp += 0.025; c.fog[j * s + i] = v; }
 }
 
 /** Dos veces por segundo: lo que ven las que están fuera, y el recuento de rivales a la vista. */
 export function stepLore(w: World, c: Colony, dt: number): void {
   if (!w.open) {
-    const r = c.sp.sense + 2.4;
+    const r = c.sp.sense + 2.4 + c.mods.sight;
     for (const p of c.nests) reveal(w, c, p.x, p.y, 13);
     for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && (w.outside(i) || w.st[i] === ST.INVADE)) reveal(w, c, w.x[i], w.y[i], w.ord[i] === ORD.SCOUT ? r + 2.5 : r);
   }

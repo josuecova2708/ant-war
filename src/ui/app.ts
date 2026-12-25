@@ -10,6 +10,7 @@ import { NestView } from '../render/nest.ts';
 import { el, fmtTime } from './dom.ts';
 import { icon } from './icons.ts';
 import { Game } from './game.ts';
+import { PERKS } from '../sim/perks.ts';
 import type { GameHost, GameOpts } from './game.ts';
 import { LEVELS } from './levels.ts';
 import { TUTORIAL } from './tutorial.ts';
@@ -208,12 +209,14 @@ export class App implements GameHost {
   codex(key = 'atta'): void {
     const body = el('div'), tabs = el('div.tabs', { role: 'tablist' });
     const open = (k: string): void => {
-      const e = CODEX.find((q) => q.key === k)!, sp = e.key === 'comun' ? null : SPECIES[e.key], refs = [...new Set(e.real.flatMap((f) => f.s))];
+      const e = CODEX.find((q) => q.key === k)!, sp = e.key === 'comun' ? null : SPECIES[e.key], perks = PERKS.filter((p) => p.sp === e.key), refs = [...new Set([...e.real.flatMap((f) => f.s), ...perks.map((p) => p.src)])];
+      const cite = (r: string): HTMLElement => el('sup', {}, el('a', { href: SOURCES[r].url, target: '_blank', rel: 'noopener', 'aria-label': `Fuente ${refs.indexOf(r) + 1}` }, String(refs.indexOf(r) + 1)));
       for (const t of tabs.children) t.setAttribute('aria-selected', String((t as HTMLElement).dataset.k === k));
       const art = el('div.art');
       if (sp) for (const [i, c] of sp.castes.entries()) { const cv = el('canvas', { width: i ? 300 : 560, height: i ? 240 : 440 }); this.scene.portrait(cv, sp.id, i, { heading: 0.6 + i * 0.3, fill: 0.8, tilt: 0.8 }); art.append(el(`figure${i ? '' : '.big'}` as 'figure', {}, cv, el('figcaption', {}, c.name))); }
       body.replaceChildren(...(sp ? [art] : []), el('div.entry', {}, el('h2', {}, sp ? sp.name : 'En común'), sp ? el('p.latin', {}, sp.latin) : null, el('p.lead', {}, e.intro),
-        el('section.real', {}, el('h3', {}, 'En la naturaleza'), el('ul', {}, ...e.real.map((f) => el('li', {}, f.t, ...f.s.map((r) => el('sup', {}, el('a', { href: SOURCES[r].url, target: '_blank', rel: 'noopener', 'aria-label': `Fuente ${refs.indexOf(r) + 1}` }, String(refs.indexOf(r) + 1)))))))),
+        el('section.real', {}, el('h3', {}, 'En la naturaleza'), el('ul', {}, ...e.real.map((f) => el('li', {}, f.t, ...f.s.map(cite))))),
+        perks.length ? el('section.perks', {}, el('h3', {}, 'Adaptaciones que ofrece la partida'), el('p.note', {}, 'Primero, el hecho real en el que se basa. Debajo, lo que hace en el juego, que es una simplificación.'), el('ul', {}, ...perks.map((p) => el('li', { 'data-style': p.style }, el('span.medal', { html: icon(p.icon, 22) }), el('div', {}, el('b', {}, p.name), el('span', {}, p.bio, cite(p.src)), el('small', {}, p.does)))))) : null,
         el('section.sim', {}, el('h3', {}, 'Simplificado en el juego'), el('ul', {}, ...e.game.map((t) => el('li', {}, t)))),
         el('section.refs', {}, el('h3', {}, 'Fuentes'), el('ol', {}, ...refs.map((r) => el('li', {}, el('a', { href: SOURCES[r].url, target: '_blank', rel: 'noopener' }, SOURCES[r].cite)))))));
     };

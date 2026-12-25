@@ -14,6 +14,8 @@ import { judge } from './levels.ts';
 import type { Level } from './levels.ts';
 import { Guide } from './tutorial.ts';
 import { WarPanel } from './warpanel.ts';
+import { AdaptPanel } from './adapt.ts';
+import { HITOS } from '../sim/perks.ts';
 import { sound } from '../audio/audio.ts';
 
 export type Tool = 'mano' | 'comida' | 'ataque' | 'peligro' | 'explorar' | 'borrar' | 'habilidad';
@@ -65,6 +67,9 @@ export class Game {
   danger = 0;
   private guide: Guide | null = null;
   war: WarPanel | null = null;
+  adapt: AdaptPanel | null = null;
+  /** Hay un dedo o el ratón trabajando sobre el mapa: no se interrumpe con cartas. */
+  busy = false;
   private goals: { bar: HTMLElement; num: HTMLElement; e: HTMLElement; ok: boolean }[] = [];
 
   constructor(host: GameHost, setup: WorldSetup, opts: GameOpts = { mode: 'rapida' }) {
@@ -92,7 +97,7 @@ export class Game {
   get cam() { return this.view === 'nido' ? this.host.nest.cam : this.host.scene.cam; }
   get c() { return this.w.colonies[this.me]; }
 
-  destroy(): void { for (const f of this.off) f(); this.hud.remove(); }
+  destroy(): void { this.adapt?.close(); for (const f of this.off) f(); this.hud.remove(); }
 
   send(c: Command): void { this.w.commands.push(c); }
 
@@ -101,7 +106,7 @@ export class Game {
     const s = this.host.scene, w = this.w;
     this.phGlow += ((this.tool in CHANNEL || this.tool === 'borrar' ? 1 : 0.55) - this.phGlow) * Math.min(1, dt * 6);
     let sim = 0;
-    if (!this.paused && !this.ended) {
+    if (!this.paused && !this.ended && !this.adapt?.open) {
       this.acc += Math.min(dt, 0.1) * this.speed;
       const t0 = performance.now();
       while (this.acc >= DT) {
@@ -157,7 +162,7 @@ export class Game {
     const on = <T extends Event>(t: EventTarget, k: string, f: (e: T) => void, o?: AddEventListenerOptions): void => { t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o)); };
     on<PointerEvent>(cv, 'pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.busy = true;
       moved = 0;
       if (pts.size === 2) { const [a, b] = [...pts.values()]; mode = 'pinch'; dist = Math.hypot(a.x - b.x, a.y - b.y); last = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; }
       last = { x: e.clientX, y: e.clientY };
@@ -187,7 +192,7 @@ export class Game {
     const up = (e: PointerEvent): void => {
       if (mode === 'pan' && moved < 6 && pts.size === 1 && e.type === 'pointerup') this.tap(...at(e.clientX, e.clientY));
       if (mode === 'paint' && this.tool === 'ataque' && moved <= 9 && pts.size === 1 && e.type === 'pointerup') this.war?.tap(...at(e.clientX, e.clientY));
-      pts.delete(e.pointerId);
+      pts.delete(e.pointerId); this.busy = pts.size > 0;
       mode = pts.size ? mode === 'pinch' ? '' : mode : '';
       if (e.pointerType !== 'mouse') this.brush = null;
     };
@@ -259,6 +264,13 @@ export class Game {
     else if (k === 'ponzona') this.toast('Ponzoña lista: 15 s de aguijones', 'good');
     if (this.c.sp.ability.target) this.setTool('mano');
   }
+  /** En el tutorial las primeras cartas esperan a su paso. */
+  mayChoose(): boolean {
+    if (!this.guide || this.c.perks.length) return true;
+    if (this.guide.key() !== 'elegir') return false;
+    this.c.xp = Math.max(this.c.xp, HITOS[0]);
+    return true;
+  }
   setSpeed(s: number): void { this.speed = s; this.setPause(false); }
   setPause(p: boolean): void {
     this.paused = p;
@@ -286,6 +298,7 @@ export class Game {
       if (e.col === this.me && !this.watch) {
         if (e.k === 'warn') sound.ui('mal');
         if (e.k === 'pincer') this.toast('Entran por dos lados: defensoras divididas', 'good');
+        if (e.k === 'heir') this.toast('Otra reina ocupa el lugar de la caída. No quedan más.', 'bad', 6);
         if (e.k === 'launch') this.toast('Sale la columna', 'good');
         if (e.k === 'retreat') this.toast('Retirada: vuelven a la marca');
       }
@@ -334,7 +347,7 @@ export class Game {
         el('header', {}, el('h2', {}, c.sp.name), el('em', {}, c.sp.latin)),
         row('hormiga', 'hormigas', 'pop'), row('comida', 'comida', 'food'), bar('foodBar', 'var(--food)'),
         ...(c.species === 'atta' ? [row('hongo', 'hongo', 'fungus'), bar('fungusBar', '#ece4cf')] : []),
-        row('larva', 'crías', 'brood'), row('reina', 'reina', 'queen'), bar('queenBar', 'var(--amber)')));
+        row('larva', 'crías', 'brood'), row('reina', 'reina', 'queen'), bar('queenBar', 'var(--amber)'), (this.adapt = new AdaptPanel(this)).row()));
       r.castes = el('section.panel.castes', { 'aria-label': 'Castas' }, el('h3', {}, 'Qué criar', (r.mixNote = el('span'))));
       c.sp.castes.forEach((k, i) => {
         const cv = el('canvas', { width: 138, height: 114 });
@@ -379,7 +392,7 @@ export class Game {
   }
 
   private updateHud(): void {
-    this.climate(); this.war?.refresh();
+    this.climate(); this.war?.refresh(); this.adapt?.refresh();
     if (this.opts.chapter) this.updateGoals(this.opts.chapter);
     let hot = 0;
     for (let i = 0; i < this.w.hi; i++) if (this.w.alive[i] && this.w.st[i] === ST.FIGHT && this.w.tk[i] === 1 && (this.watch || this.w.col[i] === this.me)) hot++;
@@ -403,21 +416,21 @@ export class Game {
       return;
     }
     const pop = w.popOf(c), bar = (e: HTMLElement, v: number): void => { e.style.transform = `scaleX(${clamp(v, 0, 1)})`; };
-    setText(r.pop, String(pop)); setText(r.popE, `máx. ${c.sp.maxPop}`);
+    setText(r.pop, String(pop)); setText(r.popE, `máx. ${w.maxPop(c)}`);
     setText(r.food, String(Math.floor(c.food))); setText(r.foodE, `+${(c.income).toFixed(1)}/s`); bar(r.foodBar, c.food / w.foodCap(c));
     let e = 0, l = 0; for (const b of c.brood) if (b.p < 0.25) e++; else if (b.p < 0.75) l++;
     setText(r.brood, String(c.brood.length)); setText(r.broodE, `${e} huevos · ${l} larvas`);
     const q = c.queenHp / c.sp.queenHp;
     setText(r.queen, `${Math.ceil(q * 100)}%`); setText(r.queenE, c.invaders ? `${c.invaders} intrusas` : c.emig ? 'en marcha' : c.statary > 0 ? 'poniendo más' : ''); bar(r.queenBar, q);
-    if (r.fungus) { setText(r.fungus, String(Math.floor(c.fungus))); setText(r.fungusE, `${Math.floor(c.leaves)} hojas · x${c.gardens}`); bar(r.fungusBar, c.fungus / (c.gardens * 45)); }
+    if (r.fungus) { setText(r.fungus, String(Math.floor(c.fungus))); setText(r.fungusE, `${Math.floor(c.leaves)} hojas · x${c.gardens}`); bar(r.fungusBar, c.fungus / w.gardenCap(c)); }
     const sum = c.mix.reduce((a, b) => a + b, 0);
-    c.sp.castes.forEach((k, i) => setText(r[`caste${i}`], `${c.pop[i]} · cuesta ${k.cost.toLocaleString('es', { maximumFractionDigits: 1 })}`));
+    c.sp.castes.forEach((_, i) => setText(r[`caste${i}`], `${c.pop[i]} · cuesta ${w.costOf(c, i).toLocaleString('es', { maximumFractionDigits: 1 })}`));
     setText(r.mixNote, sum ? '' : 'Puesta en pausa');
     bar(r.paint, c.paint / PAINT_MAX);
     const a = c.sp.ability, sm = r.ability.querySelector('small')!, cd = r.ability.querySelector<HTMLElement>('.cd')!;
-    setText(sm, c.venom > 0 ? `activa ${Math.ceil(c.venom)} s` : c.raft ? 'en uso' : c.cd > 0 ? `${Math.ceil(c.cd)} s` : a.cost ? `${a.cost} comida` : 'lista');
+    setText(sm, c.venom > 0 ? `activa ${Math.ceil(c.venom)} s` : c.raft ? 'en uso' : c.cd > 0 ? `${Math.ceil(c.cd)} s` : a.cost ? `${Math.round(w.abilityCost(c))} comida` : 'lista');
     cd.style.transform = `scaleY(${clamp(c.cd / a.cooldown, 0, 1)})`;
-    r.ability.style.opacity = c.cd <= 0 && c.food < a.cost ? '.6' : '1';
+    r.ability.style.opacity = c.cd <= 0 && c.food < w.abilityCost(c) ? '.6' : '1';
   }
   private updateTags(): void {
     if (this.view === 'nido') {

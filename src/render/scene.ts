@@ -310,7 +310,7 @@ export class Scene {
       if (e.k === 'sting') for (let i = 0; i < 6; i++) this.spark({ x: e.x, y: e.y, z: z + 0.35, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 0.6 + R() * 2, g: 2, s: 0.07, ds: 0.1, c: [0.75, 0.55, 1], life: 0.6, a: 0.8, add: true });
       if (e.k === 'leaf') for (let i = 0; i < 2; i++) this.spark({ x: e.x, y: e.y, z: z + 0.8, vx: (R() - 0.5) * 1.4, vy: (R() - 0.5) * 1.4, vz: 0.3, g: 1.5, s: 0.09, k: 3, r: R() * 6, vr: 3, c: [0.62, 0.8, 0.3], life: 1.1 });
       if (e.k === 'store') this.spark({ x: e.x + (R() - 0.5), y: e.y + (R() - 0.5), z: z + 0.6, vz: 0.9, s: 0.07, ds: 0.03, c: [1, 0.78, 0.35], life: 0.9, a: 0.7, add: true });
-      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
+      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability' || e.k === 'adapt' || e.k === 'heir') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
       if (e.k === 'raft') for (let i = 0; i < 10; i++) this.spark({ x: e.x, y: e.y, z: z + 0.1, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 1.5 * R(), g: 6, s: 0.08, k: 1, c: [0.75, 0.9, 0.9], life: 0.7 });
     }
   }

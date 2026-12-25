@@ -9,7 +9,7 @@ import { clamp, datan2, len } from './math.ts';
 export interface Flag { x: number; y: number; /** Ya reunidas. */ n: number; /** De camino o reunidas. */ called: number }
 export interface Strike {
   foe: number; x: number; y: number; t: number; sent: number; left: number;
-  /** Dirección por la que entró cada columna, y cuántas entraron. */
+  /** Lado del nido desde el que sale cada columna, y cuántas han entrado. */
   gx: number[]; gy: number[]; gn: number[]; pincer: boolean; back: boolean;
 }
 export interface Threat { foe: number; x: number; y: number; n: number; /** Segundos hasta el nido, o -1 si aún se está reuniendo. */ eta: number; t: number }
@@ -54,6 +54,7 @@ export function strikeBlock(w: World, c: Colony, foe: number): string {
 export function launch(w: World, c: Colony, foe: number): void {
   if (strikeBlock(w, c, foe)) return;
   const p = w.colonies[foe].nests[0], s = c.strike = newStrike(foe, p.x, p.y);
+  c.flags.forEach((f, k) => { s.gx[k] = f.x - p.x; s.gy[k] = f.y - p.y; });
   w.warField(c, 2);
   for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id) {
     const k = w.ord[i] - ORD.FLAG, f = c.flags[k];
@@ -131,7 +132,7 @@ function lookout(w: World, c: Colony, old: Threat | null): Threat | null {
       if (n && (!best || best.eta < 0)) best = { foe: o.id, x: bx, y: by, n, eta: Math.round(d / marchSpeed(o)), t: w.time };
     }
     if (best) continue;
-    for (const f of o.flags) if (f.n >= 3 && len(f.x - me.x, f.y - me.y) < SMELL && len(f.x - me.x, f.y - me.y) < len(f.x - o.nests[0].x, f.y - o.nests[0].y)) best = { foe: o.id, x: f.x, y: f.y, n: f.n, eta: -1, t: w.time };
+    for (const f of o.flags) if (f.n >= 3 && len(f.x - me.x, f.y - me.y) < SMELL + c.mods.sight * 4 && len(f.x - me.x, f.y - me.y) < len(f.x - o.nests[0].x, f.y - o.nests[0].y)) best = { foe: o.id, x: f.x, y: f.y, n: f.n, eta: -1, t: w.time };
   }
   if (best && (!old || (old.eta < 0 && best.eta >= 0))) w.note('warn', best.x, best.y, c.id);
   if (best && old) best.t = old.t;
@@ -141,14 +142,17 @@ function lookout(w: World, c: Colony, old: Threat | null): Threat | null {
 export function marchSpeed(c: Colony): number {
   let v = 99;
   c.sp.castes.forEach((k, i) => { if (k.role === 'guard' || (k.role === 'forage' && i === 0)) v = Math.min(v, k.speed); });
-  return v;
+  return v * c.mods.march;
 }
-/** Anota por dónde entra cada columna. Dos lados separados dividen a las defensoras. */
+/**
+ * Dos columnas que salen de lados separados dividen a las defensoras, si las dos consiguen entrar.
+ * Cuenta el lado de las marcas, que es lo que se ve y se decide: en la boca del nido todas las rutas ya se han juntado.
+ */
 export function breach(w: World, c: Colony, i: number): void {
   const s = c.strike;
   if (!s || !raiding(w.ord[i])) return;
-  const k = w.ord[i] - ORD.STRIKE, d = len(w.x[i] - s.x, w.y[i] - s.y) || 1;
-  s.gx[k] += (w.x[i] - s.x) / d; s.gy[k] += (w.y[i] - s.y) / d; s.gn[k]++;
+  s.gn[w.ord[i] - ORD.STRIKE]++;
+  if (!s.pincer && c.mods.fan && s.sent >= 12 && s.gn[0] + s.gn[1] >= 5) { s.pincer = true; w.note('pincer', s.x, s.y, c.id); }
   if (s.pincer || s.gn[0] < 3 || s.gn[1] < 3) return;
   const a = datan2(s.gy[0], s.gx[0]), b = datan2(s.gy[1], s.gx[1]);
   let q = Math.abs(a - b);

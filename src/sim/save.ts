@@ -3,6 +3,7 @@ import type { Colony, Command, Prey, WorldSetup } from './world.ts';
 import type { Source } from './map.ts';
 import { SPECIES } from './species.ts';
 import { newBrain } from './ai.ts';
+import { modsOf } from './perks.ts';
 import type { Brain } from './ai.ts';
 
 /**
@@ -10,9 +11,9 @@ import type { Brain } from './ai.ts';
  * El terreno no se guarda porque sale de la semilla; los campos de olor se recalculan.
  */
 export const SAVE_VERSION = 2;
-const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ord', 'ox', 'oy'] as const;
+const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ord', 'dot', 'ox', 'oy'] as const;
 const SCALARS = ['tick', 'preyId', 'winner', 'over', 'hi', 'water', 'wetAt', 'rain', 'rainLeft', 'nextRain', 'storm', 'fruitT', 'preyT'] as const;
-type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain' | 'fog'> & { ph: string[]; fog?: string; brain: Omit<Brain, 'route'> };
+type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain' | 'fog' | 'mods'> & { ph: string[]; fog?: string; brain: Omit<Brain, 'route'> };
 export interface SaveData {
   v: number; setup: WorldSetup; rng: number[]; scalars: Record<string, number | boolean>;
   ants: Record<string, string>; colonies: ColonyData[]; prey: Prey[]; sources: Source[];
@@ -51,7 +52,7 @@ export function saveWorld(w: World): SaveData {
   for (const k of SCALARS) scalars[k] = w[k];
   const colonies = w.colonies.map((c): ColonyData => {
     const rest: Partial<Colony> = { ...c }, mind: Partial<Brain> = { ...c.brain };
-    for (const k of ['sp', 'ph', 'home', 'fx', 'fy', 'brain', 'fog'] as const) delete rest[k];
+    for (const k of ['sp', 'ph', 'home', 'fx', 'fy', 'brain', 'fog', 'mods'] as const) delete rest[k];
     delete mind.route;
     return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), fog: packGrid(c.fog), brain: mind as Omit<Brain, 'route'> };
   });
@@ -61,8 +62,8 @@ export function saveWorld(w: World): SaveData {
 export function loadWorld(d: SaveData): World {
   // Las partidas de versiones anteriores se siguen pudiendo jugar: lo que no traían toma su valor inicial.
   if (!(d.v >= 1 && d.v <= SAVE_VERSION)) throw new Error('version');
-  // En las partidas del formato 1 no había niebla: se siguen jugando sin ella.
-  if (d.v < 2) d.setup.fog = false;
+  // En las partidas del formato 1 no había niebla ni adaptaciones: se siguen jugando sin ellas.
+  if (d.v < 2) { d.setup.fog = false; d.setup.plain = true; }
   const w = new World(d.setup);
   for (const k of ANTS) {
     const a = w[k];
@@ -76,6 +77,7 @@ export function loadWorld(d: SaveData): World {
     const c = w.colonies[i], { ph, brain, fog, ...rest } = s;
     if (fog) unpackGrid(fog, c.fog);
     Object.assign(c, rest); c.sp = SPECIES[s.species];
+    c.mods = modsOf(c.species, c.perks);
     c.brain = { ...newBrain(), ...brain, route: null };
     ph.forEach((t, k) => unpackGrid(t, c.ph[k]));
   });

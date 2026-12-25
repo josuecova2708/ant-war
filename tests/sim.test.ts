@@ -61,7 +61,7 @@ describe('mapas', () => {
     }
   });
   it('la tormenta hace crecer el agua y luego baja', () => {
-    const w = new World({ seed: 4, biome: 'ribera', storms: 6, colonies: [{ species: 'solenopsis' }, { species: 'atta' }] });
+    const w = new World({ seed: 4, biome: 'ribera', storms: 6, colonies: [{ species: 'solenopsis', ai: false }, { species: 'atta', ai: false }] });
     let top = 0, back = false;
     for (let i = 0; i < 20 * 260; i++) { w.step(); top = Math.max(top, w.water); if (top > w.map.baseWater + 0.3 && w.water < top - 0.2) back = true; }
     expect(top).toBeGreaterThan(w.map.baseWater + 0.3);

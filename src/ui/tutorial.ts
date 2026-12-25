@@ -22,6 +22,7 @@ const STEPS: Step[] = [
   { key: 'soldados', text: 'Tú decides qué nace. Sube Soldados a 3 o más: hacen falta para pelear.', target: '.castes, .top .only-m', done: (g) => g.c.mix[1] >= 3 },
   { key: 'nido', text: 'Mira el nido por dentro.', target: '.top [data-nest]', done: (g) => g.view === 'nido' },
   { key: 'volver', text: 'Aquí están la reina, la cría y el hongo que alimenta a todas. Si la reina muere, se acaba la partida. Vuelve arriba.', target: '.top [data-nest]', done: (g) => g.view === 'fuera' },
+  { key: 'elegir', text: 'La colonia ha alcanzado un hito. Elige una adaptación: cambia tu forma de jugar hasta el final.', done: (g) => g.c.perks.length > 0 },
   { key: 'peligro', text: 'Hay sitios que conviene evitar. Elige Peligro y pinta sobre la marca: tus obreras darán un rodeo.', target: '[data-tool=peligro]', mark: spot, label: 'Aquí', done: (g) => ph(g, 2, ...spot(g)) > 1.5 },
   { key: 'explorar', text: 'Solo ves lo que tus hormigas han visto. Elige Explorar y toca la marca: unas pocas irán a mirar.', note: 'Espera a que encuentren el nido rival.', target: '[data-tool=explorar]', mark: foe, label: 'Sin explorar', done: (g) => g.c.intel[1 - g.me].nest },
   { key: 'reunir', text: 'La rival acaba de fundar su colonia. De una en una morirían en su puerta: elige Ataque y toca la marca para reunirlas.', target: '[data-tool=ataque]', mark: camp, label: 'Reunión', done: (g) => g.c.flags.length > 0 },
