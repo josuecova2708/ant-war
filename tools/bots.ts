@@ -1,7 +1,7 @@
 // Jugadores de prueba. Solo emiten las órdenes que tiene una persona (w.commands) y solo miran lo que la pantalla enseña.
 // Sus reglas se fijaron antes de equilibrar. Cuando el juego gana una orden nueva se les enseña a usarla, pero no se retocan para mejorar un número.
 import type { Colony, World } from '../src/sim/world.ts';
-import { MIXES, army, gathered, route, stage, useAbility } from '../src/sim/ai.ts';
+import { MIXES, army, gathered, route, stage, useAbility, wanted } from '../src/sim/ai.ts';
 import { len } from '../src/sim/math.ts';
 import { known } from '../src/sim/lore.ts';
 import { perkById } from '../src/sim/perks.ts';
@@ -9,8 +9,8 @@ import { perkById } from '../src/sim/perks.ts';
 export type BotId = 'pasivo' | 'recolector' | 'agresivo' | 'agresivo200' | 'competente';
 export const BOT_IDS: BotId[] = ['pasivo', 'recolector', 'agresivo', 'agresivo200', 'competente'];
 /** Lo que el bot recuerda entre decisiones. */
-export interface Mem { next: number; push: boolean; since: number; rest: number; look: number; looks: number }
-export const newMem = (): Mem => ({ next: 40, push: false, since: 0, rest: 0, look: 0, looks: 0 });
+export interface Mem { next: number; push: boolean; since: number; rest: number; look: number; looks: number; /** Lugar que está tomando y desde cuándo. */ post: number; postT: number }
+export const newMem = (): Mem => ({ next: 40, push: false, since: 0, rest: 0, look: 0, looks: 0, post: 0, postT: 0 });
 
 const mix = (w: World, c: Colony, m: number[]): void => { if (m.some((v, i) => v !== c.mix[i])) w.commands.push({ t: 'mix', col: c.id, mix: m.slice() }); };
 const rival = (w: World, c: Colony): Colony | undefined => w.colonies.find((o) => o !== c && o.alive);
@@ -69,11 +69,19 @@ function competent(w: World, c: Colony, m: Mem, o: Colony | undefined): void {
   }
   const home = c.flags.length === 1 && len(c.flags[0].x - me.x, c.flags[0].y - me.y) < 8;
   // Con la columna casi lista, un aviso lejano no la deshace: solo se vuelve si ya vienen.
-  if (c.threat && (c.threat.eta >= 0 || !m.push)) { if (!home) { clear(); go({ t: 'rally', col: c.id, k: 0, x: me.x + 3, y: me.y + 1 }); } m.push = false; return; }
+  if (c.threat && (c.threat.eta >= 0 || !m.push)) { if (!home) { clear(); go({ t: 'rally', col: c.id, k: 0, x: me.x + 3, y: me.y + 1 }); } m.push = false; m.post = 0; return; }
   // La fuerza de dentro se estima por la población que muestra el marcador.
   const mine = army(w, c), theirs = army(w, c) * (c.intel[o.id].pop / Math.max(1, w.popOf(c))) + 26;
   if (!m.push) {
     if (home) clear();
+    // Lugares y eventos: mientras no toca atacar, manda la marca al sitio más cercano que no es suyo y la recoge al tomarlo.
+    if (m.post) {
+      const p = w.places.find((q) => q.id === m.post);
+      if (p && p.owner !== c.id && w.time - m.postT < 50) return;
+      clear(); m.post = 0; return;
+    }
+    const ready = w.time >= 140 && w.time >= m.rest && mine >= theirs * 0.85 && c.intel[o.id].nest, goal = ready || w.time < 40 ? undefined : wanted(w, c)[0];
+    if (goal) { clear(); go({ t: 'rally', col: c.id, k: 0, x: goal.x, y: goal.y }); m.post = goal.id; m.postT = w.time; return; }
     if (w.time < 140 || w.time < m.rest || mine < theirs * 0.85 || !c.intel[o.id].nest) return;
     const p = stage(w, c, o, -0.85), q = stage(w, c, o, 0.85);
     if (!p) return;

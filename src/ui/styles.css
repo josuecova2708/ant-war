@@ -66,9 +66,14 @@ button:disabled { cursor: not-allowed; }
 .tag.eye { border-color: #7fdcc4; } .tag.eye .ic { color: #7fdcc4; } .rival.old b { color: var(--soft); }
 .in-nest .column { display: none; }
 
+/* Lugares y eventos */
+.tag.place { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 5px; } .tag.place .ic { color: var(--c); } .tag.place .bar { grid-column: 1 / -1; height: 5px; margin: 2px 0 1px; }
+.omen { top: calc(72px + var(--t)); right: 12px; display: flex; align-items: center; gap: 11px; padding: 8px 16px 8px 12px; border-color: #7a8f6c; text-align: left; line-height: 1.2; } .omen .ic { color: var(--amber); } .omen .txt { display: grid; } .omen b { font-weight: 800; } .omen .txt span { color: var(--soft); font-weight: 700; font-size: 14px; } .omen:hover { background: #22352a; } .omen[hidden] { display: none; }
+.omen.on { border-color: var(--amber); } .omen.last { border-color: #6fb6d8; } .omen.last .ic { color: #8fd0ee; } .omen.last.on { border-color: var(--bad); } .hud:has(.goals) .omen { right: 288px; }
+
 /* Adaptaciones */
 .evolve { display: grid; gap: 4px; margin-top: 5px; } .evolve .bar { margin: 0; } .traits { display: flex; gap: 5px; } .traits:empty { display: none; } .traits button { width: 31px; height: 29px; display: grid; place-items: center; color: #7fdcc4; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px 2px 9px 2px; } .traits button:hover { border-color: #7fdcc4; }
-.modal.adapt { background: #070c09b8; } .deck { width: min(880px, 100%); display: grid; gap: 4px; text-align: center; animation: drop .3s ease-out; } .deck h2 { font-size: clamp(27px, 4vw, 38px); } .deck p { color: #d9dcc6; margin-bottom: 14px; }
+.modal.adapt { background: #070c09b8; } .hud:has(~ .modal.adapt) .toasts { opacity: 0; } .deck { width: min(880px, 100%); display: grid; gap: 4px; text-align: center; animation: drop .3s ease-out; } .deck h2 { font-size: clamp(27px, 4vw, 38px); } .deck p { color: #d9dcc6; margin-bottom: 14px; }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } .card { --k: var(--food); position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 20px 17px 17px; background: #14211af7; border: 1.5px solid var(--line); border-radius: 26px 4px 26px 4px; line-height: 1.38; transition: transform .14s, border-color .14s, background .14s; }
 .card[data-style='1'] { --k: var(--atk); } .card:hover, .card:focus-visible { border-color: var(--k); background: #1c2d24; transform: translateY(-4px); }
 .medal { width: 68px; height: 68px; display: grid; place-items: center; color: var(--k); background: color-mix(in srgb, var(--k) 15%, #0f1a15); border-radius: 24px 5px 24px 5px; } .kind { color: var(--k); font-weight: 800; font-size: 13px; } .card strong { font: 650 21px/1.12 Fraunces, serif; } .does { font-weight: 650; } .card em { margin-top: auto; padding-top: 9px; color: var(--soft); font-size: 14.5px; line-height: 1.32; } .card kbd { position: absolute; top: 9px; right: 13px; font: 700 12px 'Nunito Sans'; color: var(--soft); }
@@ -126,6 +131,7 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .toasts { top: calc(178px + var(--t)); } .hint { bottom: calc(142px + var(--b)); }
   .column { bottom: calc(196px + var(--b)); padding: 5px 6px 5px 12px; gap: 6px; } .column .sum b { font-size: 17px; } .column .btn { min-height: 44px; font-size: 14px; padding: 6px 10px; } .hud:has(.column:not([hidden])) .guide { bottom: calc(262px + var(--b)); } .hud:has(.castes.open) .column { display: none; }
   .alert { top: calc(178px + var(--t)); width: max-content; font-size: 13.5px; padding: 7px 12px; } .hud:has(.alert:not([hidden])) .toasts { top: calc(236px + var(--t)); }
+  .omen { top: calc(112px + var(--t)); right: 8px; padding: 5px 12px 5px 9px; gap: 8px; font-size: 13.5px; min-height: 44px; } .omen .txt span { font-size: 13px; } .omen .ic { width: 20px; height: 20px; } .hud:has(.goals) .omen { right: auto; left: 8px; top: calc(178px + var(--t)); }
   .traits { gap: 3px; } .traits button { width: 25px; height: 25px; } .traits .ic { width: 14px; height: 14px; }
   .deck p { margin-bottom: 8px; } .cards { grid-template-columns: minmax(0, 1fr); gap: 9px; } .card { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 13px; text-align: left; padding: 12px 15px 12px 12px; justify-items: start; border-radius: 20px 4px 20px 4px; } .medal { width: 52px; height: 52px; grid-row: 1 / 5; align-self: center; border-radius: 18px 4px 18px 4px; } .medal .ic { width: 28px; height: 28px; } .card strong { font-size: 18px; } .card em { padding-top: 3px; margin: 0; font-size: 13.5px; } .card kbd { display: none; }
   .title { background: linear-gradient(180deg, transparent 0, #0b130f40 42%, #0b130fe6 74%); justify-content: flex-end; } .title nav { width: 100%; } .title h1 { font-size: 17vw; }
@@ -148,6 +154,7 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .column { bottom: calc(72px + var(--b)); padding: 4px 5px 4px 12px; } .column .btn { min-height: 44px; } .alert { top: calc(58px + var(--t)); }
   .title { justify-content: center; padding: 14px clamp(20px, 5vw, 60px); } .title h1 { font-size: 56px; } .title > p { font-size: 16px; margin: 8px 0 14px; } .title nav { width: min(560px, 100%); grid-template-columns: 1fr 1fr; } .title nav .btn { min-height: 46px; font-size: 16px; }
   .modal .box { padding-top: 14px; padding-bottom: 14px; }
+  .omen { top: calc(60px + var(--t)); right: 8px; padding: 4px 12px 4px 9px; font-size: 13px; min-height: 44px; } .hud:has(.goals) .omen { right: 206px; }
   .deck p { margin-bottom: 6px; } .deck h2 { font-size: 24px; } .cards { gap: 9px; } .card { padding: 10px 12px; gap: 3px; font-size: 13.5px; line-height: 1.28; } .medal { width: 40px; height: 40px; border-radius: 14px 3px 14px 3px; } .medal .ic { width: 23px; height: 23px; } .card strong { font-size: 17px; } .card em { padding-top: 4px; font-size: 13px; } .traits button { width: 24px; height: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } .btn { transition: none; } }

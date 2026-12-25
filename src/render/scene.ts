@@ -310,7 +310,7 @@ export class Scene {
       if (e.k === 'sting') for (let i = 0; i < 6; i++) this.spark({ x: e.x, y: e.y, z: z + 0.35, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 0.6 + R() * 2, g: 2, s: 0.07, ds: 0.1, c: [0.75, 0.55, 1], life: 0.6, a: 0.8, add: true });
       if (e.k === 'leaf') for (let i = 0; i < 2; i++) this.spark({ x: e.x, y: e.y, z: z + 0.8, vx: (R() - 0.5) * 1.4, vy: (R() - 0.5) * 1.4, vz: 0.3, g: 1.5, s: 0.09, k: 3, r: R() * 6, vr: 3, c: [0.62, 0.8, 0.3], life: 1.1 });
       if (e.k === 'store') this.spark({ x: e.x + (R() - 0.5), y: e.y + (R() - 0.5), z: z + 0.6, vz: 0.9, s: 0.07, ds: 0.03, c: [1, 0.78, 0.35], life: 0.9, a: 0.7, add: true });
-      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability' || e.k === 'adapt' || e.k === 'heir') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
+      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability' || e.k === 'adapt' || e.k === 'heir' || e.k === 'take') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
       if (e.k === 'raft') for (let i = 0; i < 10; i++) this.spark({ x: e.x, y: e.y, z: z + 0.1, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 1.5 * R(), g: 6, s: 0.08, k: 1, c: [0.75, 0.9, 0.9], life: 0.7 });
     }
   }
@@ -508,6 +508,7 @@ export class Scene {
         for (let k = 0; k < Math.ceil(f * 4); k++) P.drop.push(s.x + Math.cos(k * 1.6 + p.rot) * 0.32, s.y + Math.sin(k * 1.6 + p.rot) * 0.32, h + 1.95, 0, 0.8, 0.9, 1, 1, 1.05, 0.72, 0.2, 0.1);
       } else if (s.kind === 'fruta') { const k = 0.45 + 0.8 * Math.sqrt(f) * Math.min(1.35, Math.sqrt(s.max / 90)); P.fruit[s.v % 3].push(s.x, s.y, h - 0.05, s.x * 3.1, k, k, 0, 1, 1, 1, 1, 0); }
     }
+    this.drawPlaces(w);
     const batches = new Map<Mesh, AntBatch>();
     const get = (mesh: Mesh, piv: Float32Array, wave = false, sting = false): Mesh => { if (!batches.has(mesh)) { mesh.clear(); batches.set(mesh, { m: mesh, piv, wave, sting }); } return mesh; };
 
@@ -609,6 +610,19 @@ export class Scene {
       const hop = p.jump > 0 ? Math.sin((1 - p.jump / 0.5) * Math.PI) * 2.4 : 0;
       get(M.mesh, M.pivots, p.kind === 'oruga').push(p.x, p.y, heightAt(m, p.x, p.y) + hop, p.h, ph, sp > 0 ? 1 : 0, p.cd > 0.4 && d.dmg > 0 ? 2 : 0, (p.id * 0.37) % 1, 1, 1, 1, d.size);
     }
+    for (const p of w.places) if (this.visible(p.x, p.y, 6) && (p.from > 0 || this.knows(p.x, p.y))) {
+      const h = heightAt(m, p.x, p.y);
+      if (p.kind === 'cadaver') { const B = this.prey.escarabajo, f = w.time < p.from ? 1 : 0.5 + 0.5 * Math.sqrt(Math.max(0, p.left) / 210); get(B.mesh, B.pivots).push(p.x, p.y, h - 0.3, p.x * 5, 0, 0, 4.8, 0.5, 0.95, 0.9, 0.8, 6.2 * f); }
+      if (p.kind === 'vuelo' && w.time >= p.from) for (let k = 0; k < 16; k++) {
+        // Reinas aladas: bajan en espiral y se quedan en el suelo.
+        const q = this.model('eciton', -1), t = this.time * 0.35 + k * 0.61, u = t % 1, a = k * 2.4 + t * 2, r = 1.5 + (k % 5) * 1.3 + u, z0 = Math.max(0, 1 - u * 1.4) * 4.5;
+        get(z > 20 ? q.mid : q.far, q.pivots).push(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, h + z0, a + 1.6, this.time * 20 + k, z0 > 0 ? 1 : 0.1, 0, (k * 0.317) % 1, 0.9, 0.85, 0.7, 1.15);
+        // Alas: dos láminas claras que baten al caer y quedan plegadas en el suelo.
+        const hd = a + 1.6, flap = z0 > 0 ? 0.55 + 0.35 * Math.sin(this.time * 38 + k) : 0.25;
+        for (const sd of [-1, 1]) P.cut.push(p.x + Math.cos(a) * r - Math.cos(hd) * 0.12 - Math.sin(hd) * sd * flap * 0.35, p.y + Math.sin(a) * r - Math.sin(hd) * 0.12 + Math.cos(hd) * sd * flap * 0.35, h + z0 + 0.3, hd + Math.PI + sd * flap, 0.95, 0.35, 0, 1, 2.1, 1.75, 3.4, 0.12);
+        if (z0 > 0.2 && this.frame % 6 === k % 6) this.spark({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, z: h + z0 + 0.3, s: 0.2, ds: -0.1, c: [0.95, 0.95, 0.8], life: 0.7, a: 0.6, add: true });
+      }
+    }
     const kinds = Object.keys(PREY);
     for (const s of w.sources) if (s.kind === 'carne' && s.max > 0 && this.visible(s.x, s.y, 3) && this.knows(s.x, s.y)) {
       const M = this.prey[kinds[s.v]], f = s.amount / s.max;
@@ -616,6 +630,25 @@ export class Scene {
     }
     this.stats.ants = shown;
     return { antMeshes: [...batches.values()], propMeshes: pm };
+  }
+  /** Lugares neutrales. El borde de piedritas lleva el color de quien lo tiene y se va llenando con el de quien lo toma. */
+  private drawPlaces(w: World): void {
+    const P = this.props, m = w.map;
+    for (const p of w.places) {
+      if (!this.visible(p.x, p.y, p.r + 1) || !(p.from > 0 || this.knows(p.x, p.y))) continue;
+      const h = heightAt(m, p.x, p.y), N = Math.round(p.r * 4.6), own: V3 = p.owner < 0 ? [0.85, 0.82, 0.7] : TINTS[p.owner], next = p.by >= 0 ? TINTS[p.by] : own;
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * 6.2832 + p.id, x = p.x + Math.cos(a) * p.r, y = p.y + Math.sin(a) * p.r, c = k / N < p.hold ? next : own, s = 1.05 + ((k * 7) % 5) * 0.14;
+        if (w.pass(x, y)) P.crumb.push(x, y, heightAt(m, x, y) + 0.02, a * 3, s, s, 0, 1, c[0], c[1], c[2], 0.16);
+      }
+      if (p.kind === 'termitas') {
+        P.log.push(p.x, p.y, h - 0.2, p.id * 1.3, 3, 1.25, 0, 1, 1.12, 0.98, 0.82, 0);
+        for (let k = 0; k < 18; k++) { const a = k * 2.4 + Math.sin(this.time * 0.5 + k * 3) * 0.7, r = 1.1 + (k % 6) * 0.5, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r; P.seed.push(x, y, heightAt(m, x, y) + 0.05, a + 1.5, 0.9, 0.9, 0, 1, 1.5, 1.42, 1.15, 0.08); }
+      } else if (p.kind === 'nectar') {
+        P.shrub[0].push(p.x, p.y, h, p.id, 1.75, 1.7, 0.6, 1, 0.92, 1.05, 0.85, 0);
+        for (let k = 0; k < 7; k++) { const a = k * 0.9 + 0.4, r = 1.5 + (k % 3) * 0.7, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r, g = heightAt(m, x, y); P.flower.push(x, y, g, a, 1.05, 1.1 + (k % 2) * 0.35, 1, 1, 1.05, 1, 0.9, 0.06); P.drop.push(x, y, g + 1.95 * (1 + (k % 2) * 0.3), 0, 1.2, 1.3, 1, 1, 1.05, 0.72, 0.2, 0.16); }
+      }
+    }
   }
   /** Segundos simulados en este cuadro; anima la marcha también a x2 y x4. */
   simDt = 0;

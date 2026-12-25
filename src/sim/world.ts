@@ -11,6 +11,8 @@ import { SCOUTS, fogSide, newIntel, stepLore } from './lore.ts';
 import type { Intel, Scout } from './lore.ts';
 import { NO_MODS, adapt, offer } from './perks.ts';
 import type { Mods } from './perks.ts';
+import { plantPlaces, stepWild } from './wild.ts';
+import type { Omen, OmenKind, Place } from './wild.ts';
 
 export const HZ = 20;
 export const DT = 1 / HZ;
@@ -48,10 +50,12 @@ export interface Colony {
   xp: number; level: number; perks: string[]; offer: string[] | null; mods: Mods; spare: boolean; cry: number;
   /** Bajas que le ha causado cada colonia. */
   harm: number[];
+  /** Paso extra que da tener el árbol de néctar. */
+  sweet: number;
 }
 
 export type PreyKind = 'oruga' | 'escarabajo' | 'saltamontes' | 'arana';
-export interface Prey { id: number; kind: PreyKind; x: number; y: number; h: number; hp: number; t: number; cd: number; jump: number; stun: number; moving: number }
+export interface Prey { id: number; kind: PreyKind; x: number; y: number; h: number; hp: number; t: number; cd: number; jump: number; stun: number; moving: number; /** Segundo en que se marcha, si vino con una invasión. */ gone?: number }
 export const PREY: Record<PreyKind, { hp: number; dmg: number; cd: number; speed: number; meat: number; size: number }> = {
   oruga: { hp: 55, dmg: 0, cd: 1, speed: 0.7, meat: 26, size: 3 },
   escarabajo: { hp: 120, dmg: 4, cd: 0.8, speed: 1.4, meat: 40, size: 2.8 },
@@ -71,7 +75,7 @@ export type Command =
   | { t: 'scout'; col: number; x: number; y: number }
   | { t: 'adapt'; col: number; id: string };
 
-export type EventKind = 'bite' | 'death' | 'hatch' | 'store' | 'leaf' | 'alarm' | 'queen' | 'raft' | 'nest' | 'preydeath' | 'invade' | 'ability' | 'thunder' | 'sting' | 'hop' | 'launch' | 'retreat' | 'warn' | 'pincer' | 'found' | 'offer' | 'adapt' | 'heir';
+export type EventKind = 'bite' | 'death' | 'hatch' | 'store' | 'leaf' | 'alarm' | 'queen' | 'raft' | 'nest' | 'preydeath' | 'invade' | 'ability' | 'thunder' | 'sting' | 'hop' | 'launch' | 'retreat' | 'warn' | 'pincer' | 'found' | 'offer' | 'adapt' | 'heir' | 'omen' | 'event' | 'take';
 export interface GameEvent { k: EventKind; x: number; y: number; h: number; col: number; caste: number; sp: number }
 
 export interface ColonySetup { species: SpeciesId; human?: boolean; difficulty?: Difficulty; food?: number; scale?: number; ai?: boolean }
@@ -88,6 +92,10 @@ export interface WorldSetup {
   fog?: boolean;
   /** Sin adaptaciones: partidas de formatos anteriores. */
   plain?: boolean;
+  /** Sin lugares neutrales ni eventos. */
+  wild?: boolean;
+  /** Sin gran crecida al final: la campaña tiene sus propios límites. */
+  season?: boolean;
 }
 
 export const PAINT_MAX = 100;
@@ -155,6 +163,13 @@ export class World {
   storm = false;
   fruitT = 40;
   preyT = 5;
+  places: Place[] = [];
+  placeId = 0;
+  omen: Omen | null = null;
+  nextOmen = 0;
+  bag: OmenKind[] = [];
+  /** La última reina cayó por la crecida final y no por un asalto. */
+  drowned = false;
 
   private hStart: Int32Array;
   private hItems = new Int32Array(MAX_ANTS);
@@ -178,6 +193,7 @@ export class World {
     this.indexSources();
     setup.colonies.forEach((c, i) => this.addColony(c, i));
     this.nextRain = this.rng.range(80, 150);
+    if (this.wild) plantPlaces(this);
     const spiders = setup.spiders ?? 1;
     for (let i = 0; i < spiders; i++) this.spawnPrey('arana');
     for (let i = 0; i < this.preyGoal(); i++) this.spawnPrey();
@@ -185,12 +201,15 @@ export class World {
 
   /** Sin niebla todo está a la vista. */
   get open(): boolean { return this.setup.fog === false; }
+  get wild(): boolean { return !this.setup.calm && !this.setup.plain && this.setup.wild !== false; }
+  get season(): boolean { return this.wild && this.setup.season !== false; }
   get time(): number { return this.tick * DT; }
   /** Hora del día 0..1: 0.25 amanece, 0.5 mediodía, 0.75 anochece. */
   get hour(): number { return this.setup.calm ? 0.42 : ((this.setup.hour ?? 0.32) + this.time / DAY) % 1; }
   get night(): number { const h = this.hour; return 1 - smooth(0.2, 0.3, h) + smooth(0.72, 0.82, h); }
   preyGoal(): number { return this.setup.prey ?? (this.map.biome === 'claro' ? 13 : 11); }
 
+  emitTake(x: number, y: number, by: number, from: number): void { this.emit('take', x, y, from, by); }
   private emit(k: EventKind, x: number, y: number, h = 0, col = 0, caste = 0, sp = 0): void {
     if (this.events.length < 400) this.events.push({ k, x, y, h, col, caste, sp });
   }
@@ -209,7 +228,7 @@ export class World {
       venom: 0, cd: 0, emig: null, statary: 0, raft: null,
       kills: 0, lost: 0, gathered: 0, hatched: 0, income: 0, hist: [], starve: 0, hunted: 0, moves: 0, trips: 0, flags: [], strike: null, threat: null, muster: 0, door: 0, seeds: [],
       fog: new Float32Array(fogSide(n) ** 2), intel: this.setup.colonies.map(newIntel), scout: null,
-      xp: 0, level: 0, perks: [], offer: null, mods: { ...NO_MODS }, spare: false, cry: 0, harm: this.setup.colonies.map(() => 0),
+      xp: 0, level: 0, perks: [], offer: null, mods: { ...NO_MODS }, spare: false, cry: 0, harm: this.setup.colonies.map(() => 0), sweet: 1,
     };
     this.colonies.push(col);
     this.computeHome(col);
@@ -251,6 +270,19 @@ export class World {
       return;
     }
   }
+
+  /** Araña de una invasión: aparece a media distancia del nido y se va cuando termina el evento. */
+  prowl(c: Colony, gone: number): void {
+    const p = c.nests[0];
+    for (let t = 0; t < 30; t++) {
+      const a = this.rng.range(-PI, PI), r = this.rng.range(20, 30), x = p.x + dcos(a) * r, y = p.y + dsin(a) * r;
+      if (!this.pass(x, y) || c.home[this.cell(x, y)] >= INF) continue;
+      this.prey.push({ id: this.preyId++, kind: 'arana', x, y, h: a, hp: PREY.arana.hp, t: 0, cd: 0, jump: 0, stun: 0, moving: 0, gone });
+      return;
+    }
+  }
+  /** La crecida final alcanza a la reina. */
+  drown(c: Colony): void { this.fall(c, null); if (this.over) this.drowned = true; }
 
   // ---------- Terreno ----------
   cell(x: number, y: number): number {
@@ -383,6 +415,7 @@ export class World {
     // Una colonia por paso: así ningún paso carga con todas.
     for (const c of this.colonies) if (this.tick % 5 === c.id) this.evaporate(c);
     if (this.tick % 20 === 0) this.stepSources();
+    if (this.wild && this.tick % 10 === 4) stepWild(this, 0.5);
     if (this.tick % 100 === 0) for (const c of this.colonies) c.hist.push(this.popOf(c));
     if (this.events.length >= 400) this.events.splice(0, 200);
   }
@@ -412,8 +445,10 @@ export class World {
         this.rainLeft = this.rng.range(28, 48);
       }
     }
-    const goal = this.storm && this.rainLeft > 0 ? this.map.floodWater : this.map.baseWater;
-    const rate = goal > this.water ? 0.035 : 0.02;
+    const ev = this.omen?.on ? this.omen.kind : '', deep = ev === 'crecida' || ev === 'final';
+    if (deep) { this.rain = Math.min(1, this.rain + dt / 5); this.nextRain = Math.max(this.nextRain, 40); }
+    const goal = deep ? this.map.floodWater + 0.3 : ev === 'sequia' ? this.map.baseWater - 0.7 : this.storm && this.rainLeft > 0 ? this.map.floodWater : this.map.baseWater;
+    const rate = goal > this.water ? (deep ? 0.07 : 0.035) : 0.02;
     this.water += clamp(goal - this.water, -rate * dt, rate * dt);
     this.updateWet();
   }
@@ -422,7 +457,7 @@ export class World {
     let dirty = false;
     for (let i = this.sources.length - 1; i >= 0; i--) {
       const s = this.sources[i];
-      if (s.regen > 0) s.amount = Math.min(s.max, s.amount + s.regen * (1 + this.rain * 0.4));
+      if (s.regen > 0 && !(this.omen?.on && this.omen.kind === 'sequia')) s.amount = Math.min(s.max, s.amount + s.regen * (1 + this.rain * 0.4));
       else if (s.kind === 'carne') s.amount -= 0.05;
       if (s.regen === 0 && s.amount < 0.2 && s.max > 0) { s.max = 0; s.amount = 0; dirty = true; }
     }
@@ -690,9 +725,9 @@ export class World {
     }
     if (pop === 0 && !c.brood.length && c.food <= 10) {
       // Sin obreras, sin cría y sin reservas para poner otro huevo, la colonia se extingue sola.
-      c.queenHp -= dt * 6;
+      c.queenHp -= (sp.queenHp / 100) * dt;
       if (c.queenHp <= 0) { this.fall(c, null); return; }
-    } else if (!c.invaders) c.queenHp = Math.min(sp.queenHp, c.queenHp + dt * 0.5);
+    } else if (!c.invaders && !(this.omen?.on && this.omen.kind === 'final')) c.queenHp = Math.min(sp.queenHp, c.queenHp + dt * 0.5);
   }
   store(c: Colony, v: number): void {
     if (!c.human) v *= HARVEST[c.difficulty];
@@ -838,7 +873,7 @@ export class World {
       return;
     }
     const M = c.mods, nightMul = 1 + ((sp.night - 1) * (1 - M.night) + M.dark - 1) * this.night;
-    let speed = k.speed * nightMul * (1 - this.rain * 0.15);
+    let speed = k.speed * nightMul * (1 - this.rain * 0.15) * c.sweet;
     if (this.load[i] > 0) speed *= 0.86 * M.loadSpeed; else if (M.memory && this.mem[i]) speed *= 1.4;
     const food = c.ph[0], att = c.ph[1], dang = c.ph[2];
     if (food[cell] > 2) speed *= M.trailSpeed;
@@ -1269,6 +1304,7 @@ export class World {
   }
   private stepPrey(): void {
     const rng = this.rng;
+    if (this.tick % 20 === 0) for (let i = this.prey.length - 1; i >= 0; i--) if (this.time > (this.prey[i].gone ?? 1e9)) this.prey.splice(i, 1);
     for (const p of this.prey) {
       const d = PREY[p.kind];
       p.t -= DT; if (p.cd > 0) p.cd -= DT;
@@ -1323,6 +1359,7 @@ export class World {
     if (!c.alive) return 0;
     let s = c.food * 0.05 + (c.queenHp / c.sp.queenHp) * 20;
     c.sp.castes.forEach((k, i) => { s += c.pop[i] * k.cost; });
+    for (const p of this.places) if (p.owner === c.id) s += 25;
     return s;
   }
 }

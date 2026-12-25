@@ -75,3 +75,15 @@ Decisiones tomadas sin consultar, con su motivo.
     de Eciton, y se quitaron. Cada adaptación separa el hecho real de lo que hace en el juego.
 40. **La partida se detiene al elegir, pero no a mitad de un trazo.** Las cartas esperan a que se suelte el dedo y no aceptan toques durante
     un tercio de segundo.
+41. **Los lugares se ganan por mayoría.** No hay que matar a nadie: cuenta quién reúne más peso dentro del círculo de piedras. Las
+    guardianas pesan el doble y las bala el triple, porque son muy pocas.
+42. **Mapas justos.** El árbol de néctar solo va solo en el centro si queda casi a la misma distancia de todas; si no, hay uno por lado. En una
+    semilla llegaba a quedar 22 unidades más cerca de una colonia.
+43. **Los eventos avisan 28 segundos antes** y cada uno pide algo distinto: ir (vuelo nupcial, cadáver), defender (arañas), apartarse (crecida)
+    o apoyarse en los lugares propios (sequía). Salen de una bolsa barajada, para que no se repitan seguidos.
+44. **Final de temporada.** A los 11 minutos y medio el agua entra en los nidos y cae primero la colonia más débil. Se anuncia minuto y medio antes.
+    Sustituye al recuento por puntos: ninguna partida se queda sin final.
+45. **Reinas más resistentes y primer asalto más tarde.** Las partidas duraban 6 minutos. Subir la vida de la reina apenas las alargaba, porque una
+    vez dentro la columna ya ha ganado; lo que contaba era cuándo llega el primer asalto de la IA. En normal pasa de 340 a 430 s.
+46. **La inanición quita un porcentaje de la vida de la reina.** Era una cantidad fija, y con reinas más resistentes tardaba más de tres minutos.
+47. **La campaña no tiene final de temporada.** Cada capítulo ya trae su propio objetivo. Los lugares y los demás eventos sí aparecen.

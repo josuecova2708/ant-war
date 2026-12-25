@@ -12,13 +12,14 @@ import type { Brain } from './ai.ts';
  */
 export const SAVE_VERSION = 2;
 const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ord', 'dot', 'ox', 'oy'] as const;
-const SCALARS = ['tick', 'preyId', 'winner', 'over', 'hi', 'water', 'wetAt', 'rain', 'rainLeft', 'nextRain', 'storm', 'fruitT', 'preyT'] as const;
+const SCALARS = ['tick', 'preyId', 'winner', 'over', 'hi', 'water', 'wetAt', 'rain', 'rainLeft', 'nextRain', 'storm', 'fruitT', 'preyT', 'placeId', 'nextOmen', 'drowned'] as const;
 type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain' | 'fog' | 'mods'> & { ph: string[]; fog?: string; brain: Omit<Brain, 'route'> };
 export interface SaveData {
   v: number; setup: WorldSetup; rng: number[]; scalars: Record<string, number | boolean>;
   ants: Record<string, string>; colonies: ColonyData[]; prey: Prey[]; sources: Source[];
   /** Órdenes dadas en el último paso que aún no se han aplicado. */
   commands?: Command[];
+  wild?: { places: World['places']; omen: World['omen']; bag: World['bag'] };
 }
 
 const toText = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
@@ -56,7 +57,7 @@ export function saveWorld(w: World): SaveData {
     delete mind.route;
     return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), fog: packGrid(c.fog), brain: mind as Omit<Brain, 'route'> };
   });
-  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands) };
+  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands), wild: structuredClone({ places: w.places, omen: w.omen, bag: w.bag }) };
 }
 
 export function loadWorld(d: SaveData): World {
@@ -82,6 +83,7 @@ export function loadWorld(d: SaveData): World {
     ph.forEach((t, k) => unpackGrid(t, c.ph[k]));
   });
   w.prey = d.prey; w.sources = d.sources;
+  w.places = d.wild?.places ?? []; w.omen = d.wild?.omen ?? null; w.bag = d.wild?.bag ?? [];
   // El agua se fija primero en el nivel del último recálculo, para que las orillas coincidan.
   w.wetAt = -1; w.water = d.scalars.wetAt as number; w.updateWet();
   Object.assign(w, d.scalars);

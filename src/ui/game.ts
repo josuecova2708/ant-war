@@ -15,6 +15,7 @@ import type { Level } from './levels.ts';
 import { Guide } from './tutorial.ts';
 import { WarPanel } from './warpanel.ts';
 import { AdaptPanel } from './adapt.ts';
+import { WildPanel } from './wildpanel.ts';
 import { HITOS } from '../sim/perks.ts';
 import { sound } from '../audio/audio.ts';
 
@@ -68,6 +69,7 @@ export class Game {
   private guide: Guide | null = null;
   war: WarPanel | null = null;
   adapt: AdaptPanel | null = null;
+  wild!: WildPanel;
   /** Hay un dedo o el ratón trabajando sobre el mapa: no se interrumpe con cartas. */
   busy = false;
   private goals: { bar: HTMLElement; num: HTMLElement; e: HTMLElement; ok: boolean }[] = [];
@@ -123,13 +125,13 @@ export class Game {
     if (this.keys.has('w') || this.keys.has('arrowup')) cam.ty -= k;
     if (this.keys.has('s') || this.keys.has('arrowdown')) cam.ty += k;
     if (w.events.length) {
-      const ev = w.events.filter((e) => this.watch || e.col === this.me || e.k === 'thunder' || e.k === 'queen' || visible(w, this.c, e.x, e.y)); w.events.length = 0;
-      s.consume(ev); this.alerts(ev); this.host.onEvents(ev, this);
+      const ev = w.events.filter((e) => this.watch || e.col === this.me || e.k === 'thunder' || e.k === 'queen' || e.k === 'omen' || e.k === 'event' || (e.k === 'take' && e.h === this.me) || visible(w, this.c, e.x, e.y)); w.events.length = 0;
+      s.consume(ev); this.alerts(ev); this.wild.events(ev); this.host.onEvents(ev, this);
     }
     this.draw(this.acc / DT, dt);
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.15; this.updateHud(); }
-    this.updateTags(); this.war?.place();
+    this.updateTags(); this.war?.place(); this.wild.place();
     this.guide?.update(this, dt, () => sound.ui('aviso'));
     const ch = this.opts.chapter;
     if (ch && !this.ended) { const v = judge(ch, w, this.me); if (v !== 'sigue') { this.ended = true; this.host.onEnd(v === 'gana'); } } else if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
@@ -235,6 +237,7 @@ export class Game {
   private tap(x: number, y: number): void {
     const w = this.w;
     if (this.view === 'nido') return;
+    if (this.wild.info(x, y)) return;
     if (!known(w, this.c, x, y)) { this.toast('Nadie ha llegado hasta ahí. Usa Explorar.'); return; }
     for (const s of w.sources) if (s.max > 0 && Math.hypot(s.x - x, s.y - y) < 2.2) {
       const n = { fruta: 'Fruta caída', nectar: 'Néctar', follaje: 'Follaje', carne: 'Presa abatida' }[s.kind], d = this.c.sp.diet[s.kind];
@@ -281,6 +284,7 @@ export class Game {
   toast(t: string, k = '', secs = 3.2): void {
     if (k === 'bad') sound.ui('mal');
     const box = this.refs.toasts, e = el(`div.panel.toast${k ? `.${k}` : ''}` as 'div', { role: 'status' }, t);
+    for (const o of [...box.children]) if (o.textContent === t) o.remove();
     box.append(e);
     while (box.children.length > 3) box.firstChild!.remove();
     setTimeout(() => e.remove(), secs * 1000);
@@ -366,6 +370,7 @@ export class Game {
       r.hint = H.appendChild(el('div.panel.hint', { hidden: true }));
       this.war = new WarPanel(this);
     }
+    this.wild = new WildPanel(this);
     if (this.opts.chapter) this.buildGoals(this.opts.chapter);
     r.nestBtn.dataset.nest = '';
     this.updateHud();
@@ -392,7 +397,7 @@ export class Game {
   }
 
   private updateHud(): void {
-    this.climate(); this.war?.refresh(); this.adapt?.refresh();
+    this.climate(); this.war?.refresh(); this.adapt?.refresh(); this.wild.refresh();
     if (this.opts.chapter) this.updateGoals(this.opts.chapter);
     let hot = 0;
     for (let i = 0; i < this.w.hi; i++) if (this.w.alive[i] && this.w.st[i] === ST.FIGHT && this.w.tk[i] === 1 && (this.watch || this.w.col[i] === this.me)) hot++;
@@ -489,6 +494,7 @@ export class Game {
     for (const s of w.sources) if (s.max > 0 && this.c.sp.diet[s.kind] > 0 && (this.watch || w.open || (s.seen >> this.me) & 1)) { g.fillStyle = '#f1ead8'; g.beginPath(); g.arc(s.x * k, s.y * k, 1.7, 0, 7); g.fill(); }
     for (let i = 0; i < w.hi; i++) if (w.outside(i) && (this.watch || w.col[i] === this.me || visible(w, this.c, w.x[i], w.y[i]))) { g.fillStyle = COLONY_COLORS[w.col[i]]; g.fillRect(w.x[i] * k - 0.7, w.y[i] * k - 0.7, 1.6, 1.6); }
     const all = this.watch || w.open;
+    this.wild.mini(g, k);
     for (const c of w.colonies) if (c.alive && (all || c.id === this.me || this.c.intel[c.id].nest)) for (const q of c.nests) { const k0 = this.c.intel[c.id], p = all || c.id === this.me || q !== c.nests[0] ? q : k0; if (!all && c.id !== this.me && q !== c.nests[0] && !known(w, this.c, q.x, q.y)) continue; g.fillStyle = COLONY_COLORS[c.id]; g.strokeStyle = '#0c1410'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * k, p.y * k, 4.4, 0, 7); g.fill(); g.stroke(); }
     const cam = this.host.scene.cam, hw = cam.w / 2 / cam.zoom, hh = cam.h / 2 / cam.zoom / Math.cos(cam.tilt);
     g.strokeStyle = '#f1ead8'; g.lineWidth = 1.2; g.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);

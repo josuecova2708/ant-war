@@ -35,7 +35,7 @@ Problema: el jugador influye poco y hay ratos vacíos. El arte y las animaciones
 | 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | cerrada |
 | 2 | Niebla, última información vista y exploradoras dirigidas | cerrada |
 | 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | cerrada |
-| 4 | Lugares neutrales, eventos anunciados y final de temporada | pendiente |
+| 4 | Lugares neutrales, eventos anunciados y final de temporada | cerrada |
 | 5 | Efecto visible de cada acción, resumen final y expedición | pendiente |
 
 Cada fase se cierra con `npm run check`, `tools/agency.ts` y una partida en Chrome en escritorio y en tamaño celular.
@@ -59,9 +59,17 @@ largo sin bajas entre las dos colonias.
 | 1 | 3/20 | 7/20 | 1/20 | 3/20 | 13/40 (12) | 121 s | 38/40 |
 | 2 | 8/20 | 8/20 | 0/20 | 3/20 | 7/20 (6) | 77 s | 19/20 |
 | 3 | 3/20 | 5/20 | 0/20 | 1/20 | 7/20 (7) | 79 s | 19/20 |
+| 4 | 0/40 | 0/40 | 0/40 | 0/40 | 56/100 (50) | 76 s | 100/100 |
 
 Desde la fase 3 se mide también el tramo vacío: lo que pasa sin bajas, avisos, asaltos, hallazgos, adaptaciones ni eventos. Pintar
 rastros no cuenta. En el competente queda en 70 s, con 3,9 elecciones por partida y una duración mediana de 5,8 min.
 
 Estilos en la fase 3 (`tools/styles.ts 22`, 44 partidas espejo por especie, crecer contra guerra). Gana la guerra: atta 27, eciton 23,
 solenopsis 28, paraponera 25, oecophylla 21. Con tan pocas partidas el margen es de unas 7 victorias.
+
+En la fase 4 se amplió la muestra (semillas 300, 500 y, solo para el competente, 700). El tramo vacío del competente baja a 46 s, con
+4,7 elecciones y 5,4 lugares tomados por partida, y la duración mediana sube a 8,2 min. Por especie, el competente gana mucho menos con
+Atta (2 de 12 con las semillas 700): deja a las soldados esperando en la marca y se queda sin comida. No se ha retocado el bot.
+
+Torneo de la fase 4 (`tools/tournament.ts 8`, semillas 3000 y 4000, 320 partidas): atta 48, eciton 56, solenopsis 53, paraponera 46,
+oecophylla 47 %. Todas se deciden, con una media de 9,2 min.
