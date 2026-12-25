@@ -137,7 +137,7 @@ export function buildProps(gl: GL): PropMeshes {
   const fu = new Build(); fu.gloss = 0.12;
   for (let k = 0; k < 26; k++) {
     const a = k * 2.39996, r = 0.17 * Math.sqrt(k), z = 0.42 * (1 - (r / 1) ** 2);
-    fu.blob([Math.cos(a) * r, Math.sin(a) * r, z * 0.6 + R(k, 2) * 0.1], [0.23, 0.22, 0.24], (t, an) => mix3(mix3(hex('#efe9da'), hex('#a9a58c'), 0.35 + 0.35 * Math.sin(an * 5 + t * 9)), hex('#8ea35a'), R(k, 5) > 0.72 ? 0.35 : 0), 7, 9, (t, an) => 1 + 0.2 * Math.sin(an * 4 + k) * Math.cos(t * 6));
+    fu.blob([Math.cos(a) * r, Math.sin(a) * r, z * 0.6 + R(k, 2) * 0.1], [0.23, 0.22, 0.24], (t, an) => mix3(mix3(hex('#f1ecdf'), hex('#5f5a45'), Math.min(1, Math.max(0, 0.42 - Math.sin(an) * 0.62 + 0.2 * Math.sin(an * 5 + t * 9)))), hex('#8ea35a'), R(k, 5) > 0.72 ? 0.35 : 0), 7, 9, (t, an) => 1 + 0.2 * Math.sin(an * 4 + k) * Math.cos(t * 6));
   }
   const qu = new Build(); qu.grid(1, 1, (u, v) => [u * 2 - 1, v * 2 - 1, 0], () => [1, 1, 1], () => 0, false);
 

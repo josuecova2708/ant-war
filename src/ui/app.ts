@@ -5,6 +5,7 @@ import { SPECIES, SPECIES_IDS } from '../sim/species.ts';
 import type { SpeciesId } from '../sim/species.ts';
 import { BIOMES, BIOME_NAMES } from '../sim/map.ts';
 import type { Biome } from '../sim/map.ts';
+import { NestView } from '../render/nest.ts';
 import { el, fmtTime } from './dom.ts';
 import { icon } from './icons.ts';
 import { Game } from './game.ts';
@@ -16,6 +17,7 @@ const PLAYABLE: SpeciesId[] = ['atta'];
 
 export class App implements GameHost {
   scene: Scene;
+  nest: NestView;
   root: HTMLElement;
   game: Game | null = null;
   demo: World | null = null;
@@ -29,6 +31,7 @@ export class App implements GameHost {
   constructor(canvas: HTMLCanvasElement, root: HTMLElement) {
     this.root = root;
     this.scene = new Scene(canvas, QUALITY[window.innerWidth < 820 ? 'media' : 'alta']);
+    this.nest = new NestView(this.scene);
     this.title();
     requestAnimationFrame((t) => this.loop(t));
   }

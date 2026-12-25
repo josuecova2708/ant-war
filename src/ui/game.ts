@@ -4,6 +4,8 @@ import { heightAt } from '../sim/map.ts';
 import { clamp } from '../sim/math.ts';
 import { COLONY_COLORS } from '../render/scene.ts';
 import type { Scene } from '../render/scene.ts';
+import { ROOM_NAMES } from '../render/nest.ts';
+import type { NestView } from '../render/nest.ts';
 import { hex } from '../render/gl.ts';
 import { el, fmtTime, setText } from './dom.ts';
 import { icon } from './icons.ts';
@@ -14,6 +16,7 @@ const TOOL_COLOR: Record<Tool, string> = { mano: '#f1ead8', comida: '#c8e04a', a
 
 export interface GameHost {
   scene: Scene;
+  nest: NestView;
   root: HTMLElement;
   onMenu(): void;
   onEnd(win: boolean): void;
@@ -31,6 +34,8 @@ export class Game {
   ended = false;
   watch: boolean;
   hud: HTMLElement;
+  view: 'fuera' | 'nido' = 'fuera';
+  private roomTags: { e: HTMLElement; i: number }[] = [];
   private acc = 0;
   private brush: { x: number; y: number } | null = null;
   private refs: Record<string, HTMLElement> = {};
@@ -62,6 +67,7 @@ export class Game {
     this.buildHud();
     this.bind();
   }
+  get cam() { return this.view === 'nido' ? this.host.nest.cam : this.host.scene.cam; }
   get c() { return this.w.colonies[this.me]; }
 
   destroy(): void { for (const f of this.off) f(); this.hud.remove(); }
@@ -83,7 +89,7 @@ export class Game {
       s.simDt = Math.min(dt, 0.1) * this.speed;
     } else s.simDt = 0;
     void sim;
-    const cam = s.cam, k = (this.keys.has('shift') ? 1.8 : 1) * dt * 620 / cam.tz;
+    const cam = this.cam, k = (this.keys.has('shift') ? 1.8 : 1) * dt * 620 / cam.tz;
     if (this.keys.has('a') || this.keys.has('arrowleft')) cam.tx -= k;
     if (this.keys.has('d') || this.keys.has('arrowright')) cam.tx += k;
     if (this.keys.has('w') || this.keys.has('arrowup')) cam.ty -= k;
@@ -98,20 +104,31 @@ export class Game {
     this.updateTags();
     if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
   }
+  setView(v: 'fuera' | 'nido'): void {
+    this.view = v;
+    if (v === 'nido') { this.host.nest.open(this.w, this.me); this.setTool('mano'); }
+    this.hud.classList.toggle('in-nest', v === 'nido');
+    const b = this.refs.nestBtn, t = v === 'nido' ? 'Volver a la superficie' : 'Ver el nido por dentro';
+    b.setAttribute('aria-pressed', String(v === 'nido')); b.title = t; b.setAttribute('aria-label', t); b.innerHTML = icon(v === 'nido' ? 'superficie' : 'nido');
+    for (const q of [...this.tags, ...this.roomTags]) q.e.remove();
+    this.tags = [];
+    this.roomTags = v === 'nido' ? this.host.nest.rooms.map((r, i) => ({ e: this.hud.insertBefore(el('div.tag.room', {}, ROOM_NAMES[r.room]), this.hud.firstChild), i })) : [];
+  }
   protected draw(alpha: number, dt: number): void {
+    if (this.view === 'nido') { this.host.nest.render(this.w, dt); return; }
     const b = this.brush, r = this.tool === 'peligro' ? 2.6 : this.tool === 'borrar' ? 3.2 : this.tool === 'habilidad' ? 3 : 1.7;
     this.host.scene.render(this.w, this.paused || this.ended ? 1 : alpha, dt, {
-      colony: this.me, pheromones: 1,
+      colony: this.me, watch: this.watch, pheromones: 1,
       brush: b && this.tool !== 'mano' ? { x: b.x, y: b.y, r, c: hex(TOOL_COLOR[this.tool]) } : null,
     });
   }
 
   // ---------- Entrada ----------
   private bind(): void {
-    const cv = this.host.scene.canvas, cam = this.host.scene.cam;
+    const cv = this.host.scene.canvas;
     const pts = new Map<number, { x: number; y: number }>();
     let mode: 'pan' | 'paint' | 'pinch' | '' = '', last = { x: 0, y: 0 }, wl = { x: 0, y: 0 }, dist = 0, moved = 0;
-    const at = (x: number, y: number): [number, number] => cam.toWorld(x, y, (a, b) => heightAt(this.w.map, a, b));
+    const at = (x: number, y: number): [number, number] => this.cam.toWorld(x, y, (a, b) => (this.view === 'nido' ? 0 : heightAt(this.w.map, a, b)));
     const on = <T extends Event>(t: EventTarget, k: string, f: (e: T) => void, o?: AddEventListenerOptions): void => { t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o)); };
     on<PointerEvent>(cv, 'pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
@@ -125,7 +142,7 @@ export class Game {
       else if (this.tool === 'habilidad') { mode = ''; this.useAbility(x, y); } else { mode = 'paint'; wl = { x, y }; this.stroke(x, y, x, y); }
     });
     on<PointerEvent>(cv, 'pointermove', (e) => {
-      const p = pts.get(e.pointerId);
+      const p = pts.get(e.pointerId), cam = this.cam;
       const [x, y] = at(e.clientX, e.clientY);
       if (e.pointerType === 'mouse' || p) this.brush = { x, y };
       if (!p) return;
@@ -150,7 +167,7 @@ export class Game {
     };
     on<PointerEvent>(cv, 'pointerup', up); on<PointerEvent>(cv, 'pointercancel', up);
     on<PointerEvent>(cv, 'pointerleave', () => { if (!pts.size) this.brush = null; });
-    on<WheelEvent>(cv, 'wheel', (e) => { e.preventDefault(); cam.zoomAt(Math.exp(-clamp(e.deltaY, -240, 240) * 0.0016), e.clientX, e.clientY); }, { passive: false });
+    on<WheelEvent>(cv, 'wheel', (e) => { e.preventDefault(); this.cam.zoomAt(Math.exp(-clamp(e.deltaY, -240, 240) * 0.0016), e.clientX, e.clientY); }, { passive: false });
     on<Event>(cv, 'contextmenu', (e) => e.preventDefault());
     on<KeyboardEvent>(window, 'keydown', (e) => {
       if ((e.target as HTMLElement).tagName === 'INPUT' || document.querySelector('.modal')) return;
@@ -162,6 +179,7 @@ export class Game {
       if (!this.watch && k === 'q') this.pressAbility();
       if (k === '+') this.setSpeed(this.speed === 1 ? 2 : 4);
       if (k === '-') this.setSpeed(this.speed === 4 ? 2 : 1);
+      if (k === 'n') this.setView(this.view === 'nido' ? 'fuera' : 'nido');
       if (k === 'escape') this.host.onMenu();
     });
     on<KeyboardEvent>(window, 'keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -177,6 +195,7 @@ export class Game {
   /** Toque simple con la mano: acerca la vista a un nido propio o informa de lo que hay debajo. */
   private tap(x: number, y: number): void {
     const w = this.w;
+    if (this.view === 'nido') return;
     for (const s of w.sources) if (s.max > 0 && Math.hypot(s.x - x, s.y - y) < 2.2) {
       const n = { fruta: 'Fruta caída', nectar: 'Néctar', follaje: 'Follaje', carne: 'Presa abatida' }[s.kind], d = this.c.sp.diet[s.kind];
       this.toast(`${n}: quedan ${Math.ceil(s.amount)}. ${d === 0 ? 'Tu especie no la aprovecha.' : `Rinde x${d} a tu colonia.`}`);
@@ -242,12 +261,12 @@ export class Game {
       el('div.top', {},
         ...(this.watch ? [] : [sq('hormiga', 'Castas', () => r.castes.classList.toggle('open'), '.only-m')]),
         el('div.panel.speed', { role: 'group', 'aria-label': 'Velocidad' }, sp(0, icon('pausa', 18), 'Pausa'), sp(1, 'x1', 'Velocidad normal'), sp(2, 'x2', 'Velocidad doble'), sp(4, 'x4', 'Velocidad cuádruple')),
-        (r.topExtra = el('div', { style: 'display:contents' })),
+        (r.nestBtn = sq('nido', 'Ver el nido por dentro', () => this.setView(this.view === 'nido' ? 'fuera' : 'nido'))),
         sq('menu', 'Menú', () => this.host.onMenu())),
       r.toasts,
     );
     this.mini = el('canvas', { width: 158, height: 158, 'aria-label': 'Minimapa' });
-    const go = (e: PointerEvent): void => { if (!e.buttons) return; const b = this.mini.getBoundingClientRect(), n = w.map.n, cam = this.host.scene.cam; cam.tx = ((e.clientX - b.left) / b.width) * n; cam.ty = ((e.clientY - b.top) / b.height) * n; };
+    const go = (e: PointerEvent): void => { if (!e.buttons) return; if (this.view === 'nido') this.setView('fuera'); const b = this.mini.getBoundingClientRect(), n = w.map.n, cam = this.host.scene.cam; cam.tx = ((e.clientX - b.left) / b.width) * n; cam.ty = ((e.clientY - b.top) / b.height) * n; };
     this.mini.addEventListener('pointerdown', go); this.mini.addEventListener('pointermove', go);
     H.append(el('div.panel.mini', {}, this.mini));
 
@@ -312,6 +331,15 @@ export class Game {
     r.ability.style.opacity = c.cd <= 0 && c.food < a.cost ? '.6' : '1';
   }
   private updateTags(): void {
+    if (this.view === 'nido') {
+      const { cam, rooms } = this.host.nest, small = cam.w < 700;
+      for (const t of this.roomTags) {
+        const q = rooms[t.i], [x, y] = cam.toScreen(q.x, q.y - q.ry - 0.5, 0), vis = q.open >= 1 && !!ROOM_NAMES[q.room] && !(small && y < 190);
+        t.e.style.display = vis ? '' : 'none';
+        if (vis) t.e.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-70%)`;
+      }
+      return;
+    }
     const w = this.w, cam = this.host.scene.cam;
     let n = 0;
     for (const c of w.colonies) if (c.alive) n += c.nests.length;

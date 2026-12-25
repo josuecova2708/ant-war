@@ -55,6 +55,8 @@ button:disabled { cursor: not-allowed; }
 .tag { position: absolute; left: 0; top: 0; padding: 2px 9px 3px; font-size: 12px; font-weight: 750; background: #13201ad9; border: 1px solid var(--c); border-radius: 9px 2px 9px 2px; white-space: nowrap; pointer-events: none !important; will-change: transform; } .tag .bar { height: 4px; margin: 1px 0 0; --c: var(--bad); }
 .hint { left: 50%; transform: translateX(-50%); bottom: calc(104px + var(--b)); padding: 7px 14px; font-weight: 700; pointer-events: none !important; text-align: center; max-width: 92vw; }
 
+.in-nest .tools, .in-nest .hint { display: none !important; } .tag.room { font: 600 13px Fraunces, serif; background: #1a120cd0; border-color: #6d5238; color: #ecdcc0; }
+
 /* Pantallas */
 .screen { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
 .title { background: linear-gradient(90deg, #0b130ff2 0, #0b130fc4 30%, #0b130f30 58%, transparent 75%); display: flex; flex-direction: column; justify-content: center; padding: 5vh clamp(20px, 7vw, 110px); }

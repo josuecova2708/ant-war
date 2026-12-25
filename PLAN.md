@@ -10,8 +10,8 @@ Una fase se cierra solo si `npm run check` (lint + tipos + tests + build) pasa, 
 | # | Contenido | Estado |
 |---|-----------|--------|
 | 1 | Simulación determinista, Atta contra una rival, terreno 3D, hormigas articuladas, HUD, feromonas | cerrada |
-| 2 | Combate completo, castas, vista del nido, invasión y muerte de la reina | en curso |
-| 3 | Eciton, Solenopsis, Paraponera, Oecophylla y torneo de balance | pendiente |
+| 2 | Combate completo, castas, vista del nido, invasión y muerte de la reina | cerrada |
+| 3 | Eciton, Solenopsis, Paraponera, Oecophylla y torneo de balance | en curso |
 | 4 | Biomas por semilla, lluvia y crecidas, día y noche, IA y 3 dificultades | pendiente |
 | 5 | Campaña, tutorial, enciclopedia, sonido, guardado | pendiente |
 | 6 | Pulido visual, rendimiento medido, celular, README | pendiente |

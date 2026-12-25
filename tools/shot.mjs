@@ -11,6 +11,7 @@ let bad = 0;
 await Promise.all(jobs.map(async (j) => {
   const c = await b.newContext(j.mobile ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: j.size ?? { width: 1440, height: 860 } });
   const p = await c.newPage(), errs = [];
+  p.setDefaultTimeout(8000);
   p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errs.push(m.text()); });
   p.on('pageerror', (e) => errs.push(String(e)));
   try {

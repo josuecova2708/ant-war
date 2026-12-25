@@ -106,4 +106,17 @@ describe('colonia', () => {
     run(w, 90);
     expect(w.colonies[0].brood.length).toBe(0);
   });
+  it('la mezcla pedida dirige qué castas nacen', () => {
+    const mk = (mix: number[]): World => { const w = new World(duel(9, { calm: true, colonies: [{ species: 'atta', human: true, food: 200 }, { species: 'atta', ai: false }] })); w.commands.push({ t: 'mix', col: 0, mix }); return run(w, 120); };
+    expect(mk([1, 8, 0]).colonies[0].pop[1]).toBeGreaterThan(mk([8, 0, 1]).colonies[0].pop[1] + 3);
+  });
+  it('las defensoras del nido pueden rechazar una invasión pequeña', () => {
+    const w = new World(duel(6, { colonies: [{ species: 'atta', scale: 1 }, { species: 'atta', scale: 3, ai: false }] }));
+    run(w, 1);
+    let sent = 0;
+    for (let i = 0; i < w.hi && sent < 5; i++) if (w.alive[i] && w.col[i] === 0) { w.st[i] = ST.INVADE; w.tgt[i] = 1; w.tgen[i] = 0; w.timer[i] = 0; sent++; }
+    run(w, 40);
+    expect(w.colonies[1].alive).toBe(true);
+    expect(w.colonies[1].kills).toBeGreaterThanOrEqual(4);
+  });
 });

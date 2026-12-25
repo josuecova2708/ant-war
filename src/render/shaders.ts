@@ -43,7 +43,7 @@ void rx(inout vec3 p, inout vec3 n, vec3 c, float a){ float s = sin(a), k = cos(
 void main(){
   vec3 p = a_pos, n = a_nor;
   int b = int(a_bw.x + 0.5); float w = a_bw.y;
-  float act = floor(i1.z + 0.001), prog = fract(i1.z), mv = i1.y, ph = i1.x, T = u_time + i1.w * 17.0;
+  float act = floor(i1.z + 0.001), prog = fract(i1.z), mv = i1.y, ph = i1.x, T = u_time + fract(i1.w) * 17.0;
   bool carry = act == 1.0, fight = act == 2.0, feed = act == 3.0, dead = act == 4.0, raft = act == 5.0;
   v_lp = a_pos;
   vec3 pv = u_piv[b];
@@ -99,6 +99,9 @@ void main(){
   if (raft) q.z += 0.05 * sin(u_time * 2.1 + q.x * 1.7 + q.y * 1.3);
   v_n = vec3(n.x * c - n.y * s, n.x * s + n.y * c, n.z);
   v_wp = q; v_c = a_col;
+  // Las rivales llevan el cuerpo teñido con el color de su colonia.
+  float tk = floor(i1.w) * 0.1;
+  v_c.rgb = mix(v_c.rgb, i2.rgb * (0.25 + dot(v_c.rgb, vec3(0.5))), tk);
   if (b == 7) v_c.rgb = i2.rgb;
   gl_Position = u_vp * vec4(q, 1.0);
 }`;
@@ -186,7 +189,8 @@ void main(){
       vec2 g2 = fract(w * 4.0 + vec2(0.0, 0.5) * mod(floor(w.x * 4.0), 2.0)) - 0.5;
       float dots = mix(smoothstep(0.3, 0.16, length(g1)), smoothstep(0.3, 0.12, length(g2)) * 0.75, smoothstep(26.0, 60.0, u_px)) * (0.55 + 0.45 * sin(u_time * 2.5 + (w.x + w.y) * 0.9));
       vec2 q = w * 0.95; float zig = abs(fract(q.y + abs(fract(q.x) - 0.5) - u_time * 0.35) - 0.5);
-      float spikes = smoothstep(0.17, 0.08, zig);
+      vec2 q3 = w * 3.0; float zig3 = abs(fract(q3.y + abs(fract(q3.x) - 0.5) - u_time * 0.8) - 0.5);
+      float spikes = mix(smoothstep(0.17, 0.08, zig), smoothstep(0.17, 0.06, zig3) * 0.6, smoothstep(26.0, 60.0, u_px));
       float waves = smoothstep(0.62, 0.95, sin(length(fract(w / 3.0) - 0.5) * 22.0 - u_time * 2.4) * 0.5 + 0.5);
       r *= 1.0 - 0.42 * min(1.0, sum) * u_phOn;
       r += u_phOn * vec3(0.52, 0.66, 0.06) * p.r * fl * (0.26 + 1.0 * dots);
@@ -271,11 +275,11 @@ void main(){
   vec4 A = texture(u_tile, vec3(w / 16.0, 2.0)), B = texture(u_tile, vec3(w / 9.0 + 0.3, 0.0));
   float depth = clamp(w.y / u_size.y, 0.0, 1.0);
   float strata = vnoise(vec2(w.x * 0.09, w.y * 0.55 + vnoise(w * 0.12) * 3.0));
-  vec3 top = vec3(0.3, 0.21, 0.13), low = vec3(0.52, 0.31, 0.18);
+  vec3 top = vec3(0.27, 0.2, 0.135), low = vec3(0.44, 0.3, 0.2);
   vec3 soil = mix(top, low, smoothstep(0.05, 0.75, depth + (strata - 0.5) * 0.35)) * (0.72 + 0.5 * strata) * (0.55 + 0.9 * A.a) * u_soil;
   if (u_kind > 0.5) soil = mix(vec3(0.24, 0.36, 0.12), vec3(0.4, 0.5, 0.2), strata) * (0.6 + 0.7 * vnoise(vec2(w.x * 0.8 + w.y * 0.8, (w.x - w.y) * 6.0)));
   float wall = smoothstep(-0.06, 0.1, d);
-  vec3 floorC = mix(soil * vec3(0.5, 0.45, 0.42), B.rgb * soil * 1.4, 0.35) * (0.72 + 0.5 * vnoise(w * 3.2)) + 0.015;
+  vec3 floorC = mix(soil * vec3(0.5, 0.45, 0.42), B.rgb * soil * 1.4, 0.35) * (0.55 + 0.9 * texture(u_tile, vec3(w / 5.0, 2.0)).a) + 0.012;
   if (u_kind > 0.5) floorC = mix(vec3(0.3, 0.34, 0.16), vec3(0.62, 0.6, 0.46), smoothstep(0.35, 0.75, vnoise(w * 0.9) * 0.6 + vnoise(vec2(w.x * 9.0 + w.y * 3.0, w.y * 1.5)) * 0.4)) * 0.62;
   vec3 n = normalize(vec3(-g * smoothstep(-1.1, 0.0, d) * smoothstep(0.5, 0.05, d) * 1.7, 1.0));
   n = normalize(n + vec3(A.a - 0.5, B.a - 0.5, 0.0) * 0.35);
@@ -290,6 +294,7 @@ void main(){
   r += u_sunCol * wall * smoothstep(0.22, 0.02, d) * 0.055 * smoothstep(0.1, 0.8, nl);
   r *= mix(1.0, 0.55, smoothstep(0.35, 4.5, d) * wall);
   vec2 q = abs(uv - 0.5) * 2.0; r *= 1.0 - 0.75 * smoothstep(0.75, 1.12, max(q.x, q.y));
-  if (w.y < 0.0) r = vec3(0.0);
+  // Sobre la superficie: resplandor de la hora del día.
+  if (w.y < 0.35 + rough) { float g0 = smoothstep(-7.0, 0.4, w.y); r = mix(vec3(0.003, 0.006, 0.004), vec3(0.045, 0.075, 0.03), g0 * g0) + vec3(0.05, 0.09, 0.02) * smoothstep(0.75, 0.0, abs(w.y - 0.1 - rough)); }
   o = vec4(tone(r), 1.0);
 }`;

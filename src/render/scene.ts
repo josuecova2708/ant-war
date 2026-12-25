@@ -14,7 +14,7 @@ import { heightAt } from '../sim/map.ts';
 import { Rng, clamp, fbm, lerp, smooth, wrapAngle } from '../sim/math.ts';
 
 export const COLONY_COLORS = ['#f0a93b', '#e0506e', '#59a7e8', '#b98be8'];
-const TINTS: V3[] = COLONY_COLORS.map(hex);
+export const TINTS: V3[] = COLONY_COLORS.map(hex);
 const TILT = 0.6;
 
 export class Camera {
@@ -81,7 +81,7 @@ export const QUALITY: Record<'alta' | 'media' | 'baja', Quality> = {
   baja: { scale: 1, shadow: 0, decor: 0.3, tile: 512 },
 };
 
-export interface ViewOpts { colony: number; pheromones: number; brush: { x: number; y: number; r: number; c: V3 } | null }
+export interface ViewOpts { colony: number; watch?: boolean; pheromones: number; brush: { x: number; y: number; r: number; c: V3 } | null }
 export interface FrameStats { ants: number; tris: number; calls: number }
 
 const id4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -95,16 +95,16 @@ export class Scene {
   stats: FrameStats = { ants: 0, tris: 0, calls: 0 };
   /** Escala dinámica de resolución, la ajusta el bucle principal según el tiempo por cuadro. */
   dyn = 1;
-  protected props: PropMeshes;
-  protected models = new Map<string, AntModel>();
-  protected pAnt: Program; protected pProp: Program; protected pPart: Program; protected pNest: Program;
-  private pGround: Program; private pWater: Program; private pRain: Program; private sAnt: Program; private sProp: Program;
+  props: PropMeshes;
+  models = new Map<string, AntModel>();
+  pAnt: Program; pProp: Program; pPart: Program; pNest: Program;
+  private pGround: Program; private pWater: Program; private pRain: Program; sAnt: Program; sProp: Program;
   private prey: Record<string, { mesh: Mesh; pivots: Float32Array }> = {};
-  protected tiles: WebGLTexture;
+  tiles: WebGLTexture;
   private ground: { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } | null = null;
   private heightTex: WebGLTexture; private phTex: WebGLTexture; private phData = new Uint8Array(0);
-  private shTex: WebGLTexture | null = null; private shFbo: WebGLFramebuffer | null = null;
-  private dummySh: WebGLTexture;
+  shTex: WebGLTexture | null = null; shFbo: WebGLFramebuffer | null = null;
+  dummySh: WebGLTexture;
   private emptyVao: WebGLVertexArrayObject; private quadVao: WebGLVertexArrayObject;
   private decor: Decor[] = [];
   private world: World | null = null;
@@ -219,7 +219,7 @@ export class Scene {
     this.ground = this.staticMesh(v, idx);
     this.scatter(w);
   }
-  protected staticMesh(v: Float32Array, idx: Uint32Array): { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } {
+  staticMesh(v: Float32Array, idx: Uint32Array): { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } {
     const gl = this.gl, vao = gl.createVertexArray()!, vb = gl.createBuffer()!, eb = gl.createBuffer()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
@@ -314,6 +314,8 @@ export class Scene {
     const fl = this.flash * this.flash * 1.6;
     if (fl > 0) { L.sun = [L.sun[0] + fl, L.sun[1] + fl, L.sun[2] + fl * 1.15]; }
     this.ambient(w, dt);
+    const kin = w.colonies.filter((c) => c.species === w.colonies[o.colony].species).length > 1;
+    this.rivalTint = (col): number => (col === o.colony && !o.watch ? 0 : kin ? 5 : 2);
     const lists = this.collect(w, alpha, dt);
     for (const m of lists.antMeshes) m.m.upload();
     for (const m of lists.propMeshes) m.upload();
@@ -371,13 +373,13 @@ export class Scene {
     gl.bindVertexArray(null);
   }
 
-  protected bindTex(u: number, t: WebGLTexture): void { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); }
-  protected common(p: Program, vp: Float32Array, sh: Float32Array, rain: number, shadow: number, tilt = this.cam.tilt, L = this.light): Program {
+  bindTex(u: number, t: WebGLTexture): void { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); }
+  common(p: Program, vp: Float32Array, sh: Float32Array, rain: number, shadow: number, tilt = this.cam.tilt, L = this.light): Program {
     return p.use().m('u_vp', vp).f('u_time', this.time).f('u_rain', rain).f('u_sunDir', ...L.dir).f('u_sunCol', ...L.sun).f('u_sky', ...L.sky).f('u_gnd', ...L.gnd)
       .f('u_viewDir', 0, Math.sin(tilt), Math.cos(tilt)).m('u_shMat', sh).i('u_shadow', 0).f('u_shK', shadow ? 0.92 : 0);
   }
-  private shadowMatrix(L: V3, S: number): Float32Array {
-    const c = this.cam, ex = c.w / 2 / c.zoom + 3, ey = c.h / 2 / c.zoom / Math.cos(c.tilt) + 4, r = Math.hypot(ex, ey);
+  shadowMatrix(L: V3, S: number, c = this.cam): Float32Array {
+    const ex = c.w / 2 / c.zoom + 3, ey = c.h / 2 / c.zoom / Math.cos(c.tilt) + 4, r = Math.hypot(ex, ey);
     const up: V3 = [0, 1, 0];
     let X: V3 = [up[1] * L[2] - up[2] * L[1], up[2] * L[0] - up[0] * L[2], up[0] * L[1] - up[1] * L[0]];
     const xl = Math.hypot(...X); X = [X[0] / xl, X[1] / xl, X[2] / xl];
@@ -396,7 +398,7 @@ export class Scene {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w.map.n, w.map.n, gl.RGBA, gl.UNSIGNED_BYTE, a);
   }
 
-  private drawObjects(pp: Program, pa: Program, l: { antMeshes: AntBatch[]; propMeshes: Mesh[] }, vp: Float32Array): void {
+  drawObjects(pp: Program, pa: Program, l: { antMeshes: AntBatch[]; propMeshes: Mesh[] }, vp: Float32Array): void {
     pp.use().m('u_vp', vp).f('u_time', this.time);
     if (pp === this.sProp) pp.f('u_wind', 1);
     for (const m of l.propMeshes) if (m.n) { m.draw(); this.stats.calls++; this.stats.tris += (m.count / 3) * m.n; }
@@ -407,6 +409,8 @@ export class Scene {
     }
   }
 
+  private rivalTint: (col: number) => number = () => 0;
+  private lane = new Float32Array(4096);
   private collect(w: World, alpha: number, dt: number): { antMeshes: AntBatch[]; propMeshes: Mesh[] } {
     const P = this.props, cam = this.cam, z = cam.zoom, m = w.map;
     const pm: Mesh[] = [...P.rock, P.log, ...P.shrub, P.flower, ...P.grass, P.fern, P.herb, ...P.dead, P.mush, P.pebble, P.twig, ...P.fruit, P.mound, P.leafnest, P.seed, P.crumb, P.cut, P.drop];
@@ -444,7 +448,7 @@ export class Scene {
         const mdl = this.model('eciton', 0), mesh = get(z * 0.95 > 40 ? mdl.hi : z > 13 ? mdl.mid : mdl.far, mdl.pivots), N = Math.round(clamp(20 + c.inside + c.brood.length, 26, 90)), t = TINTS[c.id];
         for (let k = 0; k < N; k++) {
           const u = k / N, r = Math.sqrt(u) * 1.75, a = k * 2.39996 + Math.sin(this.time * 0.3 + k) * 0.12, moving = c.emig ? 0.7 : 0.12;
-          mesh.push(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, h + 1.05 * Math.sqrt(Math.max(0, 1 - u)) - 0.05, a * 3.7 + Math.sin(this.time * 0.8 + k * 1.7) * 0.3, this.time * 6 * moving + k, moving, 0, (k * 0.317) % 1, t[0], t[1], t[2], 1);
+          mesh.push(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, h + 1.05 * Math.sqrt(Math.max(0, 1 - u)) - 0.05, a * 3.7 + Math.sin(this.time * 0.8 + k * 1.7) * 0.3, this.time * 6 * moving + k, moving, 0, ((k * 0.317) % 1) * 0.99 + this.rivalTint(c.id), t[0], t[1], t[2], 1);
         }
       } else {
         const s = { atta: 1.45, solenopsis: 1.2, paraponera: 1.05 }[c.species], t: V3 = c.species === 'paraponera' ? [0.75, 0.7, 0.62] : c.species === 'solenopsis' ? [1.12, 0.92, 0.75] : [1, 0.95, 0.88];
@@ -459,13 +463,17 @@ export class Scene {
     const grow = (s: number): number => Math.max(1, (6.5 + s * 3.2) / (s * z));
     for (let i = 0; i < w.hi; i++) {
       if (!w.outside(i)) continue;
-      const x = w.ox[i] + (w.x[i] - w.ox[i]) * alpha, y = w.oy[i] + (w.y[i] - w.oy[i]) * alpha;
+      let x = w.ox[i] + (w.x[i] - w.ox[i]) * alpha, y = w.oy[i] + (w.y[i] - w.oy[i]) * alpha;
       const c = w.colonies[w.col[i]], k = c.sp.castes[w.caste[i]];
       if (this.lastGen[i] !== w.gen[i]) { this.lastGen[i] = w.gen[i]; this.rh[i] = w.h[i]; this.mv[i] = 0; this.phase[i] = i; }
       const dx = w.x[i] - w.ox[i], dy = w.y[i] - w.oy[i], sp = Math.hypot(dx, dy) * 20;
       this.mv[i] += (clamp(sp / (k.speed * 0.6), 0, 1) - this.mv[i]) * Math.min(1, dt * 9);
       this.rh[i] += wrapAngle(w.h[i] - this.rh[i]) * Math.min(1, dt * 12);
       if (!this.visible(x, y, 2)) continue;
+      // Carriles: solo visual, evita que las filas se dibujen unas encima de otras.
+      const busy = w.st[i] === ST.FIGHT || w.st[i] === ST.HARVEST || w.st[i] === ST.RAFT, ln = busy ? 0 : (((i * 0.618) % 1) * 0.75 + 0.12) * (w.st[i] === ST.RETURN ? 1 : -1) * k.size * 0.95;
+      this.lane[i] += (ln - this.lane[i]) * Math.min(1, dt * 3);
+      x -= Math.sin(this.rh[i]) * this.lane[i]; y += Math.cos(this.rh[i]) * this.lane[i];
       // La fase avanza con la distancia: 0.68 cuerpos por ciclo completo.
       const paused = dt === 0 ? 0 : 1;
       this.phase[i] += (sp * this.simDt * paused / (0.68 * k.size)) * 6.2832;
@@ -473,7 +481,7 @@ export class Scene {
       const lod = px > 46 ? mdl.hi : px > 13 ? mdl.mid : mdl.far;
       const act = st === ST.RAFT ? 5 : st === ST.FIGHT && sp < 1 ? 2 : st === ST.HARVEST ? 3 : w.load[i] > 0 ? 1 : 0;
       const g = Math.max(heightAt(m, x, y), w.water - 0.12), t = TINTS[c.id], s = k.size * boost;
-      get(lod, mdl.pivots, false, c.species === 'paraponera').push(x, y, g, this.rh[i], this.phase[i], st === ST.HARVEST || st === ST.RAFT ? 0 : this.mv[i], act + (w.stun[i] > 0 ? 0 : 0), (i * 0.618) % 1, t[0], t[1], t[2], s);
+      get(lod, mdl.pivots, false, c.species === 'paraponera').push(x, y, g, this.rh[i], this.phase[i], st === ST.HARVEST || st === ST.RAFT ? 0 : this.mv[i], act, ((i * 0.618) % 1) * 0.99 + this.rivalTint(w.col[i]), t[0], t[1], t[2], s);
       shown++;
       if (w.load[i] > 0 && z > 6) {
         const h = this.rh[i], cx = Math.cos(h), cy = Math.sin(h), kind = w.loadKind[i], f = Math.min(1.25, 0.75 + w.load[i] * 0.2);
@@ -499,7 +507,7 @@ export class Scene {
       if (!this.visible(q.x, q.y, 2)) continue;
       const c = w.colonies[q.col], k = c.sp.castes[q.caste], mdl = this.model(c.species, q.caste), t = TINTS[q.col], pr = q.t < 1.1 ? (q.t / 1.1) * 0.84 : 0.84 + Math.max(0, (q.t - 13) / 3) * 0.155;
       const px = k.size * z, boost = grow(k.size);
-      get(px > 46 ? mdl.hi : px > 13 ? mdl.mid : mdl.far, mdl.pivots).push(q.x, q.y, heightAt(m, q.x, q.y), q.h, 0, 0, 4 + Math.min(0.995, pr), q.seed, t[0] * 0.6, t[1] * 0.6, t[2] * 0.6, k.size * boost);
+      get(px > 46 ? mdl.hi : px > 13 ? mdl.mid : mdl.far, mdl.pivots).push(q.x, q.y, heightAt(m, q.x, q.y), q.h, 0, 0, 4 + Math.min(0.995, pr), q.seed * 0.99 + this.rivalTint(q.col), t[0] * 0.6, t[1] * 0.6, t[2] * 0.6, k.size * boost);
     }
     // Presas y restos.
     for (const p of w.prey) {
@@ -583,4 +591,4 @@ export class Scene {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 }
-interface AntBatch { m: Mesh; piv: Float32Array; wave: boolean; sting: boolean }
+export interface AntBatch { m: Mesh; piv: Float32Array; wave: boolean; sting: boolean }
