@@ -1,5 +1,6 @@
 import type { Colony, World } from './world.ts';
-import { len } from './math.ts';
+import { dcos, dsin, datan2, len } from './math.ts';
+import { strikeBlock } from './war.ts';
 import type { SpeciesId } from './species.ts';
 
 /**
@@ -11,16 +12,20 @@ export interface Brain {
   attacking: boolean;
   target: number;
   sinceAttack: number;
+  /** Desde cuándo se está reuniendo la columna; 0 si no hay ninguna. */
+  since: number;
+  /** Segundo a partir del cual puede volver a atacar. */
+  rest: number;
   /** Distancias al destino de la mudanza en curso. */
   route: Float32Array | null;
 }
-export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, route: null });
+export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, since: 0, rest: 0, route: null });
 
-interface Level { every: number; trails: number; edge: number; patience: number; first: number; ability: number }
+interface Level { every: number; trails: number; edge: number; first: number; ability: number; /** Probabilidad de atacar por dos lados. */ pincer: number; /** Segundos entre asaltos. */ rest: number }
 const LEVELS: Level[] = [
-  { every: 9, trails: 1, edge: 2.3, patience: 900, first: 330, ability: 0.35 },
-  { every: 4.5, trails: 2, edge: 1.6, patience: 620, first: 200, ability: 0.75 },
-  { every: 2, trails: 3, edge: 1.3, patience: 480, first: 130, ability: 1 },
+  { every: 9, trails: 1, edge: 1.7, first: 300, ability: 0.35, pincer: 0, rest: 110 },
+  { every: 4.5, trails: 2, edge: 1.15, first: 210, ability: 0.75, pincer: 0.4, rest: 55 },
+  { every: 2, trails: 3, edge: 0.95, first: 150, ability: 1, pincer: 0.8, rest: 30 },
 ];
 
 /** Mezclas en paz y en guerra, en el orden de castas de cada especie. */
@@ -55,14 +60,9 @@ export function think(w: World, c: Colony): void {
     const d = Math.min(...o.nests.map((p) => c.home[w.cell(p.x, p.y)]));
     if (d < fd) { fd = d; foe = o; }
   }
-  const mine = army(w, c);
-  if (foe && fd < 1e8) {
-    const def = army(w, foe) * 1.15 + 26, edge = L.edge * Math.max(0.55, 1 - Math.max(0, t - L.first) / (L.patience * 2.2));
-    if (!b.attacking && t > L.first && mine > def * edge && c.food > 15 && !c.emig) { b.attacking = true; b.target = foe.id; }
-    if (b.attacking && (mine < def * edge * 0.5 || c.invaders > 6)) b.attacking = false;
-  } else b.attacking = false;
+  campaign(w, c, foe, fd, L);
 
-  const wantWar = b.attacking || t > L.first * 0.8 || c.alarm > 0;
+  const wantWar = b.attacking || t > L.first * 0.6 || c.alarm > 0 || !!c.threat;
   let mix = MIXES[c.species][wantWar ? 'war' : 'grow'];
   // Para pagar una obra la colonia deja de poner huevos un rato.
   const save = !b.attacking && c.cd <= 0 && c.brood.length > 3 && c.difficulty > 0 && c.food < c.sp.ability.cost + 8
@@ -70,13 +70,8 @@ export function think(w: World, c: Colony): void {
   if (save) mix = mix.map(() => 0);
   if (mix.some((v, i) => v !== c.mix[i])) w.commands.push({ t: 'mix', col: c.id, mix: mix.slice() });
 
-  if (b.attacking && foe) {
-    const p = foe.nests.reduce((a, q) => (c.home[w.cell(q.x, q.y)] < c.home[w.cell(a.x, a.y)] ? q : a));
-    if (c.paint > 40) route(w, c, p.x, p.y, 1, 9);
-  }
-
   // Rastros hacia las mejores fuentes conocidas.
-  if (!b.attacking || c.paint > 75) {
+  {
     const list = w.sources
       .map((s) => ({ s, d: c.home[w.cell(s.x + (s.prop >= 0 ? 1.4 : 0), s.y)] / 10 }))
       .filter(({ s, d }) => s.max > 0 && s.amount > 8 && c.sp.diet[s.kind] > 0 && (s.seen >> c.id) & 1 && d < 95)
@@ -93,6 +88,63 @@ export function think(w: World, c: Colony): void {
     }
   }
   if (c.cd <= 0 && w.rng.chance(L.ability)) useAbility(w, c, foe, me);
+}
+
+/** Valor en combate de las que ya esperan en las marcas. */
+export function gathered(w: World, c: Colony): number {
+  let s = 0;
+  for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && (w.ord[i] === 1 || w.ord[i] === 2)) {
+    const f = c.flags[w.ord[i] - 1], k = c.sp.castes[w.caste[i]];
+    if (f && len(w.x[i] - f.x, w.y[i] - f.y) < 7) s += Math.sqrt((k.hp * k.dmg) / k.cd);
+  }
+  return s * (1 + c.sp.mobMax * 0.7);
+}
+/** Punto de reunión fuera del alcance del nido rival, girado `turn` radianes respecto a la línea entre las dos colonias. */
+export function stage(w: World, c: Colony, foe: Colony, turn: number, r = 30): { x: number; y: number } | null {
+  const p = foe.nests[0], me = c.nests[0], a0 = datan2(me.y - p.y, me.x - p.x) + turn;
+  for (let q = 0; q < 14; q++) {
+    const a = a0 + (q % 2 ? 1 : -1) * ((q + 1) >> 1) * 0.16, d = r + (q % 3) * 2.5, x = p.x + dcos(a) * d, y = p.y + dsin(a) * d;
+    if (w.pass(x, y) && w.pass(x + 1.5, y) && w.pass(x, y + 1.5) && c.home[w.cell(x, y)] < 1e8) return { x, y };
+  }
+  return null;
+}
+/**
+ * Guerra: reunir lejos de la rival, salir todas a la vez y volver si sale mal. Antes las tropas llegaban de una en una por el rastro
+ * y morían en la puerta; esperar no ayudaba porque esperaban dentro del alcance de las defensoras.
+ */
+function campaign(w: World, c: Colony, foe: Colony | null, fd: number, L: Level): void {
+  const b = c.brain, t = w.time, me = c.nests[0], go = (k: Parameters<World['commands']['push']>[0]): void => { w.commands.push(k); };
+  const clear = (): void => { for (let k = c.flags.length - 1; k >= 0; k--) go({ t: 'unrally', col: c.id, k }); b.since = 0; };
+  if (c.strike) {
+    const s = c.strike, o = w.colonies[s.foe];
+    // Se retira si la columna se deshace sin haber herido a la reina.
+    if (c.difficulty > 0 && s.left < s.sent * 0.35 && o.queenHp > o.sp.queenHp * 0.35) { go({ t: 'retreat', col: c.id }); b.rest = t + L.rest; clear(); b.attacking = false; }
+    return;
+  }
+  if (b.attacking && !b.since) { b.attacking = false; b.rest = t + L.rest; clear(); }
+  // Defensa: las guerreras vuelven a la puerta cuando viene una columna.
+  const home = c.flags.length === 1 && len(c.flags[0].x - me.x, c.flags[0].y - me.y) < 8;
+  if (c.threat && c.difficulty > 0 && (c.threat.eta >= 0 || !b.since)) {
+    if (!home) { clear(); go({ t: 'rally', col: c.id, k: 0, x: me.x + 3, y: me.y + 1 }); b.attacking = false; b.rest = Math.max(b.rest, t + 12); }
+    return;
+  }
+  if (home && !b.since) clear();
+  if (!foe || fd >= 1e8 || c.emig) { if (b.since) { clear(); b.attacking = false; } return; }
+  const def = army(w, foe) + 26;
+  if (!b.since) {
+    if (t < L.first || t < b.rest || c.food < 12 || army(w, c) < def * L.edge * 0.75) return;
+    const two = w.rng.chance(L.pincer), p = stage(w, c, foe, two ? -0.85 : 0), q = two ? stage(w, c, foe, 0.85) : null;
+    if (!p) return;
+    clear(); go({ t: 'rally', col: c.id, k: 0, x: p.x, y: p.y });
+    if (q) go({ t: 'rally', col: c.id, k: 1, x: q.x, y: q.y });
+    b.since = t; b.attacking = true; b.target = foe.id;
+    return;
+  }
+  const got = gathered(w, c), n = c.flags.reduce((s, f) => s + f.n, 0), all = c.flags.reduce((s, f) => s + f.called, 0), wait = t - b.since;
+  if (strikeBlock(w, c, foe.id)) { if (wait > 70) { clear(); b.attacking = false; b.rest = t + L.rest; } return; }
+  if (got > def * L.edge && (n >= all * 0.8 || wait > 45)) { go({ t: 'assault', col: c.id, foe: foe.id }); b.since = 0; return; }
+  // Si no llega la fuerza prevista, sale con lo que hay o se deja para luego.
+  if (wait > 75) { if (got > def * L.edge * 0.65) go({ t: 'assault', col: c.id, foe: foe.id }); else { clear(); b.attacking = false; b.rest = t + L.rest * 0.6; } b.since = 0; }
 }
 
 /** Pinta un camino desde un punto hasta el nido, pagando la misma reserva que el jugador. */

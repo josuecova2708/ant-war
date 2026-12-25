@@ -10,27 +10,40 @@ import type { Difficulty } from '../src/sim/world.ts';
 import { BOT_IDS, newMem, playBot } from './bots.ts';
 import type { BotId } from './bots.ts';
 
-interface Job { bot: BotId; s: SpeciesId; seed: number; diff: Difficulty; limit: number }
-interface Res { win: boolean; alive: boolean; queen: boolean; time: number; food: number; calm: number }
+interface Job { bot: BotId; s: SpeciesId; seed: number; diff: Difficulty; limit: number; trace?: boolean }
+interface Res { win: boolean; alive: boolean; queen: boolean; time: number; food: number; calm: number; /** Segundos entre el primer aviso y la primera intrusa. */ lead: number[]; raids: number }
 
 function play(j: Job): Res {
   const w = new World({ seed: j.seed, biome: BIOMES[j.seed % 3], colonies: [{ species: j.s, human: true }, { species: j.s, difficulty: j.diff }] });
   const c = w.colonies[0], o = w.colonies[1], m = newMem();
   // Tramo más largo sin bajas entre las dos colonias. No cuentan arañas, hambre ni agua.
-  let last = 0, calm = 0, casualties = 0;
+  let last = 0, calm = 0, casualties = 0, warned = -1, raids = 0;
+  const lead: number[] = [];
+  let seen: unknown = null;
   while (!w.over && w.time < j.limit) {
     playBot(j.bot, w, c, m);
-    w.step(); w.events.length = 0;
+    w.step();
+    if (j.trace && (w.tick % 400 === 0 || w.events.some((e) => ['launch', 'retreat', 'warn', 'pincer', 'invade', 'queen'].includes(e.k)))) console.log(w.time.toFixed(0).padStart(4), w.colonies.map((q) => `[${q.pop.join('/')} cría ${q.brood.length} com ${q.food.toFixed(0)} +${q.income.toFixed(1)} reina ${q.queenHp.toFixed(0)} marcas ${q.flags.map((f) => `${f.n}/${f.called}`).join(' ')}${q.strike ? ` ASALTO ${q.strike.left}/${q.strike.sent}${q.strike.pincer ? ' pinza' : ''}` : ''} inv ${q.invaders}]`).join(' '), w.events.filter((e) => !['bite', 'death', 'hatch', 'store', 'leaf', 'sting', 'hop', 'preydeath', 'alarm'].includes(e.k)).map((e) => `${e.k}${e.col}`).join(' '));
+    if (c.threat && warned < 0) warned = w.time;
+    // Un aviso por asalto: cuenta la primera intrusa de cada columna.
+    if (o.strike && o.strike !== seen && c.invaders > 0) { seen = o.strike; lead.push(warned < 0 ? 0 : w.time - warned); }
+    for (const e of w.events) if (e.k === 'launch' && e.col === 0) raids++;
+    w.events.length = 0;
+    if (!c.threat && !c.invaders) warned = -1;
     const n = c.kills + o.kills;
     if (n !== casualties) { casualties = n; calm = Math.max(calm, w.time - last); last = w.time; }
   }
   calm = Math.max(calm, w.time - last);
   const win = w.over ? w.winner === 0 : w.score(c) > w.score(o);
-  return { win, alive: c.alive, queen: !o.alive, time: w.time, food: c.gathered, calm };
+  return { win, alive: c.alive, queen: !o.alive, time: w.time, food: c.gathered, calm, lead, raids };
 }
 
 if (!isMainThread) parentPort!.on('message', (j: Job) => parentPort!.postMessage({ j, r: play(j) }));
-else {
+else if (process.env.TRAZA) {
+  // TRAZA=competente,atta,300 cuenta una partida por dentro.
+  const [bot, s, seed] = process.env.TRAZA.split(',');
+  console.log(play({ bot: bot as BotId, s: s as SpeciesId, seed: +seed, diff: 1, limit: 900, trace: true }));
+} else {
   const per = +(process.argv[2] ?? 20), diff = +(process.argv[3] ?? 1) as Difficulty, limit = +(process.argv[4] ?? 900), base = +(process.argv[5] ?? 300);
   const bots = (process.argv[6]?.split(',') ?? BOT_IDS) as BotId[], jobs: Job[] = [];
   for (const bot of bots) for (let k = 0; k < per; k++) jobs.push({ bot, s: SPECIES_IDS[k % 5], seed: base + Math.floor(k / 5), diff, limit });
@@ -40,7 +53,7 @@ else {
     console.log(`${total} partidas espejo contra IA ${diff}, límite ${limit} s, semillas desde ${base}, ${((Date.now() - t0) / 1000).toFixed(0)} s de cálculo`);
     console.table(Object.fromEntries(bots.map((b) => {
       const g = out.filter((q) => q.j.bot === b).map((q) => q.r), n = (f: (r: Res) => boolean): string => { const k = g.filter(f).length; return `${k}/${g.length} (${Math.round((100 * k) / g.length)}%)`; };
-      return [b, { victorias: n((r) => r.win), 'matando a la reina': n((r) => r.win && r.queen), 'viva al final': n((r) => r.alive), 'acaban antes del límite': n((r) => r.time < limit), 'min (mediana)': +(med(g.map((r) => r.time)) / 60).toFixed(1), 'comida (media)': Math.round(g.reduce((s, r) => s + r.food, 0) / g.length), 'tramo sin bajas s': Math.round(med(g.map((r) => r.calm))) }];
+      return [b, { victorias: n((r) => r.win), 'matando a la reina': n((r) => r.win && r.queen), 'viva al final': n((r) => r.alive), 'acaban antes del límite': n((r) => r.time < limit), 'min (mediana)': +(med(g.map((r) => r.time)) / 60).toFixed(1), 'comida (media)': Math.round(g.reduce((s, r) => s + r.food, 0) / g.length), 'tramo sin bajas s': Math.round(med(g.map((r) => r.calm))), 'asaltos propios': +(g.reduce((s, r) => s + r.raids, 0) / g.length).toFixed(1), 'aviso previo s': Math.round(med(g.flatMap((r) => r.lead))) }];
     })));
     console.log('Victorias por especie:');
     console.table(Object.fromEntries(bots.map((b) => [b, Object.fromEntries(SPECIES_IDS.map((s) => { const g = out.filter((q) => q.j.bot === b && q.j.s === s); return [s, `${g.filter((q) => q.r.win).length}/${g.length}`]; }))])));

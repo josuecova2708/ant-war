@@ -22,7 +22,7 @@ button:disabled { cursor: not-allowed; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 9px 20px; border-radius: var(--cut-s); background: var(--panel2); border: 1px solid var(--line); font-weight: 750; transition: transform .12s, background .15s, border-color .15s; }
 .btn:hover:not(:disabled) { background: #294034; border-color: #55765c; } .btn:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .btn.go { background: var(--amber); color: #221503; border-color: #ffd083; } .btn.go:hover:not(:disabled) { background: #ffbd55; }
-.btn:disabled { opacity: .45; }
+.btn:disabled { opacity: .45; } .btn[hidden] { display: none; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: var(--cut-s); overflow: hidden; background: #0f1a15; }
 .seg button { flex: 1; min-height: 42px; padding: 6px 10px; font-weight: 700; color: var(--soft); border-right: 1px solid var(--line); } .seg button:last-child { border: 0; }
 .seg button:hover { background: #22352a; } .seg button[aria-pressed=true] { background: var(--ink); color: #14211a; }
@@ -56,6 +56,14 @@ button:disabled { cursor: not-allowed; }
 .hint { left: 50%; transform: translateX(-50%); bottom: calc(104px + var(--b)); padding: 7px 14px; font-weight: 700; pointer-events: none !important; text-align: center; max-width: 92vw; }
 
 .in-nest .tools, .in-nest .hint { display: none !important; } .tag.room { font: 600 13px Fraunces, serif; background: #1a120cd0; border-color: #6d5238; color: #ecdcc0; }
+
+/* Reunión y asalto */
+.column { left: 50%; transform: translateX(-50%); bottom: calc(100px + var(--b)); display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 15px; border-color: var(--atk); } .column .sum { display: grid; line-height: 1.15; margin-right: 6px; white-space: nowrap; } .column .sum b { font-size: 19px; font-weight: 800; } .column .sum span { color: var(--soft); font-size: 13px; } .column .btn { min-height: 44px; padding: 7px 13px; font-size: 15px; }
+.btn.war { background: var(--atk); color: #250a04; border-color: #ffb09c; } .btn.war:hover { background: #ff846a; } .btn.war[aria-disabled=true] { opacity: .5; }
+.hud:has(.column:not([hidden])) .hint { display: none; } .hud:has(.column:not([hidden])) .guide { bottom: calc(172px + var(--b)); }
+.alert { top: calc(72px + var(--t)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 16px; border: 1.5px solid var(--bad); color: #ffe1e4; font-weight: 800; max-width: min(92vw, 460px); text-align: left; line-height: 1.25; animation: drop .25s ease-out; } .alert .ic { color: var(--bad); } .hud:has(.alert:not([hidden])) .toasts { top: calc(130px + var(--t)); }
+.tag.flag { display: flex; align-items: center; gap: 4px; border-color: var(--atk); font-size: 14px; } .tag.flag .ic { color: var(--atk); } .tag.flag span { color: var(--soft); } .tag.flag[hidden], .column[hidden], .alert[hidden] { display: none; }
+.in-nest .column { display: none; }
 
 /* Objetivos y tutorial */
 .goals { top: calc(72px + var(--t)); right: 12px; width: 262px; padding: 10px 13px 11px; cursor: pointer; } .goals header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 4px; } .goals h2 { font-size: 17px; } .goals header b { font-variant-numeric: tabular-nums; color: var(--soft); } .goals header b.low { color: var(--bad); }
@@ -108,6 +116,8 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .castes { left: 8px; right: 8px; width: auto; bottom: calc(88px + var(--b)); display: none; z-index: 3; } .castes.open { display: block; }
   .mini { right: 8px; bottom: calc(92px + var(--b)); padding: 3px; } .mini canvas { width: 88px; height: 88px; }
   .toasts { top: calc(178px + var(--t)); } .hint { bottom: calc(142px + var(--b)); }
+  .column { bottom: calc(196px + var(--b)); padding: 5px 6px 5px 12px; gap: 6px; } .column .sum b { font-size: 17px; } .column .btn { min-height: 44px; font-size: 14px; padding: 6px 10px; } .hud:has(.column:not([hidden])) .guide { bottom: calc(262px + var(--b)); } .hud:has(.castes.open) .column { display: none; }
+  .alert { top: calc(178px + var(--t)); width: max-content; font-size: 13.5px; padding: 7px 12px; } .hud:has(.alert:not([hidden])) .toasts { top: calc(236px + var(--t)); }
   .title { background: linear-gradient(180deg, transparent 0, #0b130f40 42%, #0b130fe6 74%); justify-content: flex-end; } .title nav { width: 100%; } .title h1 { font-size: 17vw; }
   .setup, .spec { grid-template-columns: minmax(0, 1fr); } .setup > * { min-width: 0; } .opts { grid-template-columns: minmax(0, 1fr); } .picks { gap: 5px; } .pick, .picks.small .pick { font-size: 11px; padding: 3px 1px 7px; line-height: 1.1; } .pick canvas { aspect-ratio: 1; } .spec { padding: 12px 16px; } .spec canvas { max-height: 190px; object-fit: contain; }
   .chapter { grid-template-columns: 92px minmax(0, 1fr); gap: 4px 14px; padding: 12px 14px; } .chapter canvas { width: 92px; } .chapter h2 { font-size: 20px; } .chapter .act { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-top: 8px; } .chapter .act .btn { flex: 1; }
@@ -125,6 +135,7 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .goals { top: calc(60px + var(--t)); right: 8px; width: 190px; padding: 7px 10px 8px; font-size: 12.5px; } .goals h2 { font-size: 14px; } .goals p { display: none; } .goals.open { width: 240px; } .goals.open p { display: block; }
   .guide { left: calc(50% + 34px); bottom: calc(80px + var(--b)); width: 440px; padding: 8px 14px 4px; } .guide p { font-size: 14.5px; } .hud:has(.castes.open) .guide { bottom: auto; top: calc(62px + var(--t)); left: auto; right: 8px; transform: none; width: 360px; }
   .toasts { top: calc(60px + var(--t)); } .hint { bottom: calc(82px + var(--b)); }
+  .column { bottom: calc(72px + var(--b)); padding: 4px 5px 4px 12px; } .column .btn { min-height: 44px; } .alert { top: calc(58px + var(--t)); }
   .title { justify-content: center; padding: 14px clamp(20px, 5vw, 60px); } .title h1 { font-size: 56px; } .title > p { font-size: 16px; margin: 8px 0 14px; } .title nav { width: min(560px, 100%); grid-template-columns: 1fr 1fr; } .title nav .btn { min-height: 46px; font-size: 16px; }
   .modal .box { padding-top: 14px; padding-bottom: 14px; }
 }

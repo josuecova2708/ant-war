@@ -32,7 +32,7 @@ Problema: el jugador influye poco y hay ratos vacíos. El arte y las animaciones
 | Fase | Contenido | Estado |
 |---|-----------|--------|
 | 0 | `tools/agency.ts`: bots con órdenes de jugador y línea base | cerrada |
-| 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | pendiente |
+| 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | cerrada |
 | 2 | Niebla, última información vista y exploradoras dirigidas | pendiente |
 | 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | pendiente |
 | 4 | Lugares neutrales, eventos anunciados y final de temporada | pendiente |
@@ -56,3 +56,4 @@ largo sin bajas entre las dos colonias.
 | Fase | Pasivo | Recolector | Agresivo | Agresivo a los 200 s | Competente (con reina muerta) | Sin bajas (competente) | Acaban antes de 15 min |
 |---|---|---|---|---|---|---|---|
 | 0 (línea base) | 4/20 | 6/20 | 0/20 | 4/20 | 6/20 (3) | 130 s | 11/20 |
+| 1 | 3/20 | 7/20 | 1/20 | 3/20 | 13/40 (12) | 121 s | 38/40 |

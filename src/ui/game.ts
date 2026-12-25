@@ -12,6 +12,7 @@ import { icon } from './icons.ts';
 import { judge } from './levels.ts';
 import type { Level } from './levels.ts';
 import { Guide } from './tutorial.ts';
+import { WarPanel } from './warpanel.ts';
 import { sound } from '../audio/audio.ts';
 
 export type Tool = 'mano' | 'comida' | 'ataque' | 'peligro' | 'borrar' | 'habilidad';
@@ -62,6 +63,7 @@ export class Game {
   /** 0..1, cuánta pelea hay cerca de la colonia: mueve la música. */
   danger = 0;
   private guide: Guide | null = null;
+  war: WarPanel | null = null;
   private goals: { bar: HTMLElement; num: HTMLElement; e: HTMLElement; ok: boolean }[] = [];
 
   constructor(host: GameHost, setup: WorldSetup, opts: GameOpts = { mode: 'rapida' }) {
@@ -121,7 +123,7 @@ export class Game {
     this.draw(this.acc / DT, dt);
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.15; this.updateHud(); }
-    this.updateTags();
+    this.updateTags(); this.war?.place();
     this.guide?.update(this, dt, () => sound.ui('aviso'));
     const ch = this.opts.chapter;
     if (ch && !this.ended) { const v = judge(ch, w, this.me); if (v !== 'sigue') { this.ended = true; this.host.onEnd(v === 'gana'); } } else if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
@@ -161,7 +163,7 @@ export class Game {
       const [x, y] = at(e.clientX, e.clientY);
       this.brush = { x, y };
       if (this.tool === 'mano' || this.watch || e.button > 0) mode = 'pan';
-      else if (this.tool === 'habilidad') { mode = ''; this.useAbility(x, y); } else { mode = 'paint'; wl = { x, y }; this.stroke(x, y, x, y); }
+      else if (this.tool === 'habilidad') { mode = ''; this.useAbility(x, y); } else { mode = 'paint'; wl = { x, y }; if (this.tool !== 'ataque') this.stroke(x, y, x, y); }
     });
     on<PointerEvent>(cv, 'pointermove', (e) => {
       const p = pts.get(e.pointerId), cam = this.cam;
@@ -179,10 +181,11 @@ export class Game {
         cam.tx -= (e.clientX - last.x) / cam.tz; cam.ty -= (e.clientY - last.y) / cam.tz / Math.cos(cam.tilt);
         last = { x: e.clientX, y: e.clientY };
         cam.update(0); cam.x = cam.tx; cam.y = cam.ty;
-      } else if (mode === 'paint' && Math.hypot(x - wl.x, y - wl.y) > 0.8) { this.stroke(wl.x, wl.y, x, y); wl = { x, y }; }
+      } else if (mode === 'paint' && Math.hypot(x - wl.x, y - wl.y) > 0.8 && (this.tool !== 'ataque' || moved > 9)) { this.stroke(wl.x, wl.y, x, y); wl = { x, y }; }
     });
     const up = (e: PointerEvent): void => {
       if (mode === 'pan' && moved < 6 && pts.size === 1 && e.type === 'pointerup') this.tap(...at(e.clientX, e.clientY));
+      if (mode === 'paint' && this.tool === 'ataque' && moved <= 9 && pts.size === 1 && e.type === 'pointerup') this.war?.tap(...at(e.clientX, e.clientY));
       pts.delete(e.pointerId);
       mode = pts.size ? mode === 'pinch' ? '' : mode : '';
       if (e.pointerType !== 'mouse') this.brush = null;
@@ -199,6 +202,8 @@ export class Game {
       const tools: Tool[] = ['mano', 'comida', 'ataque', 'peligro', 'borrar'];
       if (!this.watch && k >= '1' && k <= '5') this.setTool(tools[+k - 1]);
       if (!this.watch && k === 'q') this.pressAbility();
+      if (!this.watch && k === 'e') this.war?.launch();
+      if (!this.watch && k === 'r') this.war?.retreat();
       if (k === '+') this.setSpeed(this.speed === 1 ? 2 : 4);
       if (k === '-') this.setSpeed(this.speed === 4 ? 2 : 1);
       if (k === 'n') this.setView(this.view === 'nido' ? 'fuera' : 'nido');
@@ -230,7 +235,7 @@ export class Game {
     this.tool = t;
     for (const b of this.hud.querySelectorAll<HTMLElement>('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
     const hint = this.refs.hint;
-    if (hint) { hint.hidden = t !== 'habilidad'; if (t === 'habilidad') setText(hint, this.c.sp.ability.help); }
+    if (hint) { hint.hidden = t !== 'habilidad' && t !== 'ataque'; setText(hint, t === 'ataque' ? 'Toca el suelo para reunir a las guerreras. Arrastra para pintar un rastro.' : this.c.sp.ability.help); }
   }
   pressAbility(): void {
     const a = this.c.sp.ability;
@@ -270,6 +275,12 @@ export class Game {
     const names = this.w.colonies.map((c, i) => (i === this.me && !this.watch ? 'tu colonia' : c.sp.name));
     for (const e of ev) {
       if (e.k === 'invade') { if (e.col === this.me && !this.watch) this.toastOnce('inv', '¡Invaden tu nido!', 'bad', 12); else this.toastOnce(`inv${e.col}`, `Asalto al nido de ${names[e.col]}`, 'good', 20); }
+      if (e.col === this.me && !this.watch) {
+        if (e.k === 'warn') sound.ui('mal');
+        if (e.k === 'pincer') this.toast('Entran por dos lados: defensoras divididas', 'good');
+        if (e.k === 'launch') this.toast('Sale la columna', 'good');
+        if (e.k === 'retreat') this.toast('Retirada: vuelven a la marca');
+      }
       if (e.k === 'queen') this.toast(e.col === this.me && !this.watch ? 'Tu reina ha muerto' : `Cayó la reina de ${names[e.col]}`, e.col === this.me ? 'bad' : 'good', 5);
       if (e.k === 'nest' && e.col === this.me && !this.watch) this.toast(e.h ? 'Perdiste un nido de hojas' : this.c.species === 'eciton' ? 'El vivac está asentado' : 'Nido de hojas terminado', e.h ? 'bad' : 'good');
     }
@@ -332,6 +343,7 @@ export class Game {
         tool('mano', 'mano', 'Mover', 1), tool('comida', 'comida', 'Comida', 2), tool('ataque', 'ataque', 'Ataque', 3), tool('peligro', 'peligro', 'Peligro', 4), tool('borrar', 'borrar', 'Borrar', 5),
         (r.ability = el('button.tool.ability', { 'data-tool': a.target ? 'habilidad' : '', 'aria-pressed': false, title: `${a.help} (Q)`, onclick: () => this.pressAbility(), html: `${icon(a.key)}<span>${a.name}</span><small></small><div class="cd"></div>` }))));
       r.hint = H.appendChild(el('div.panel.hint', { hidden: true }));
+      this.war = new WarPanel(this);
     }
     if (this.opts.chapter) this.buildGoals(this.opts.chapter);
     r.nestBtn.dataset.nest = '';
@@ -359,7 +371,7 @@ export class Game {
   }
 
   private updateHud(): void {
-    this.climate();
+    this.climate(); this.war?.refresh();
     if (this.opts.chapter) this.updateGoals(this.opts.chapter);
     let hot = 0;
     for (let i = 0; i < this.w.hi; i++) if (this.w.alive[i] && this.w.st[i] === ST.FIGHT && this.w.tk[i] === 1 && (this.watch || this.w.col[i] === this.me)) hot++;

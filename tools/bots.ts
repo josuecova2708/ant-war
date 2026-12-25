@@ -1,13 +1,14 @@
 // Jugadores de prueba. Solo emiten las órdenes que tiene una persona (w.commands) y solo miran lo que la pantalla enseña.
 // Sus reglas se fijaron antes de equilibrar. Cuando el juego gana una orden nueva se les enseña a usarla, pero no se retocan para mejorar un número.
 import type { Colony, World } from '../src/sim/world.ts';
-import { MIXES, route, useAbility } from '../src/sim/ai.ts';
+import { MIXES, army, gathered, route, stage, useAbility } from '../src/sim/ai.ts';
+import { len } from '../src/sim/math.ts';
 
 export type BotId = 'pasivo' | 'recolector' | 'agresivo' | 'agresivo200' | 'competente';
 export const BOT_IDS: BotId[] = ['pasivo', 'recolector', 'agresivo', 'agresivo200', 'competente'];
 /** Lo que el bot recuerda entre decisiones. */
-export interface Mem { next: number; push: boolean }
-export const newMem = (): Mem => ({ next: 40, push: false });
+export interface Mem { next: number; push: boolean; since: number; rest: number }
+export const newMem = (): Mem => ({ next: 40, push: false, since: 0, rest: 0 });
 
 const mix = (w: World, c: Colony, m: number[]): void => { if (m.some((v, i) => v !== c.mix[i])) w.commands.push({ t: 'mix', col: c.id, mix: m.slice() }); };
 const rival = (w: World, c: Colony): Colony | undefined => w.colonies.find((o) => o !== c && o.alive);
@@ -35,12 +36,39 @@ export function playBot(id: BotId, w: World, c: Colony, m: Mem): void {
     if (o) charge(w, c, o);
     return;
   }
-  // Competente: crece, usa la habilidad de su especie y ataca solo con ventaja visible.
-  const mine = w.popOf(c), theirs = o ? w.popOf(o) : 0;
-  if (o && !m.push && w.time > 150 && mine > theirs * 1.2 + 6) m.push = true;
-  if (m.push && mine < theirs * 0.8) m.push = false;
+  competent(w, c, m, o);
+}
+
+/**
+ * Competente: crece, usa la habilidad de su especie, reúne a las guerreras a los dos lados del nido rival, sale cuando están casi todas y
+ * tiene ventaja, se retira si la columna se deshace y vuelve a la puerta si le avisan de un ataque.
+ */
+function competent(w: World, c: Colony, m: Mem, o: Colony | undefined): void {
+  const me = c.nests[0], go = (k: World['commands'][number]): void => { w.commands.push(k); };
+  const clear = (): void => { for (let k = c.flags.length - 1; k >= 0; k--) go({ t: 'unrally', col: c.id, k }); };
   mix(w, c, MIXES[c.species][w.time > 120 ? 'war' : 'grow']);
-  if (m.push && o) charge(w, c, o);
-  feed(w, c, 2, m.push ? 70 : 20);
-  if (c.cd <= 0) useAbility(w, c, o ?? null, c.nests[0]);
+  feed(w, c, 2, 20);
+  if (c.cd <= 0) useAbility(w, c, o ?? null, me);
+  if (!o) return;
+  if (c.strike) {
+    if (c.strike.left < c.strike.sent * 0.35 && o.queenHp > o.sp.queenHp * 0.4) { go({ t: 'retreat', col: c.id }); m.rest = w.time + 40; }
+    return;
+  }
+  const home = c.flags.length === 1 && len(c.flags[0].x - me.x, c.flags[0].y - me.y) < 8;
+  // Con la columna casi lista, un aviso lejano no la deshace: solo se vuelve si ya vienen.
+  if (c.threat && (c.threat.eta >= 0 || !m.push)) { if (!home) { clear(); go({ t: 'rally', col: c.id, k: 0, x: me.x + 3, y: me.y + 1 }); } m.push = false; return; }
+  // La fuerza de dentro se estima por la población que muestra el marcador.
+  const mine = army(w, c), theirs = army(w, c) * (w.popOf(o) / Math.max(1, w.popOf(c))) + 26;
+  if (!m.push) {
+    if (home) clear();
+    if (w.time < 140 || w.time < m.rest || mine < theirs * 0.85) return;
+    const p = stage(w, c, o, -0.85), q = stage(w, c, o, 0.85);
+    if (!p) return;
+    clear(); go({ t: 'rally', col: c.id, k: 0, x: p.x, y: p.y });
+    if (q) go({ t: 'rally', col: c.id, k: 1, x: q.x, y: q.y });
+    m.push = true; m.since = w.time;
+    return;
+  }
+  const n = c.flags.reduce((s, f) => s + f.n, 0), all = c.flags.reduce((s, f) => s + f.called, 0), wait = w.time - m.since;
+  if (n >= all * 0.85 && gathered(w, c) > theirs) { go({ t: 'assault', col: c.id, foe: o.id }); m.since = w.time; } else if (wait > 100) { clear(); m.push = false; m.rest = w.time + 30; }
 }

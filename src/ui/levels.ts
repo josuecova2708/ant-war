@@ -44,7 +44,7 @@ export const LEVELS: Level[] = [
     name: 'Pocas contra muchas', species: 'paraponera',
     story: 'Dos colonias quieren el mismo árbol. Son cientos. Las tuyas caben en una rama.',
     tip: 'De noche tus obreras son más rápidas. Junta guardianas y guarda la ponzoña para el asalto.',
-    setup: { seed: 23, biome: 'selva', hour: 0.55, spiders: 1, colonies: [{ species: 'paraponera', human: true, scale: 1.5 }, { species: 'solenopsis', difficulty: 1 }, { species: 'atta', difficulty: 0 }] },
+    setup: { seed: 23, biome: 'selva', hour: 0.55, spiders: 1, colonies: [{ species: 'paraponera', human: true, scale: 2 }, { species: 'solenopsis', difficulty: 0 }, { species: 'atta', difficulty: 0 }] },
     goals: [{ text: 'Reinas rivales caídas', need: 2, get: (w, me) => w.colonies.filter((c) => c.id !== me && !c.alive).length }],
     done: 'Al amanecer solo quedan huellas grandes.',
   },

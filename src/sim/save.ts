@@ -1,20 +1,23 @@
 import { World, MAX_ANTS } from './world.ts';
-import type { Colony, Prey, WorldSetup } from './world.ts';
+import type { Colony, Command, Prey, WorldSetup } from './world.ts';
 import type { Source } from './map.ts';
 import { SPECIES } from './species.ts';
+import { newBrain } from './ai.ts';
 import type { Brain } from './ai.ts';
 
 /**
  * Guardado exacto: tras cargar, la partida sigue paso a paso igual que si no se hubiera cortado.
  * El terreno no se guarda porque sale de la semilla; los campos de olor se recalculan.
  */
-export const SAVE_VERSION = 1;
-const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ox', 'oy'] as const;
+export const SAVE_VERSION = 2;
+const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ord', 'ox', 'oy'] as const;
 const SCALARS = ['tick', 'preyId', 'winner', 'over', 'hi', 'water', 'wetAt', 'rain', 'rainLeft', 'nextRain', 'storm', 'fruitT', 'preyT'] as const;
 type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain'> & { ph: string[]; brain: Omit<Brain, 'route'> };
 export interface SaveData {
   v: number; setup: WorldSetup; rng: number[]; scalars: Record<string, number | boolean>;
   ants: Record<string, string>; colonies: ColonyData[]; prey: Prey[]; sources: Source[];
+  /** Órdenes dadas en el último paso que aún no se han aplicado. */
+  commands?: Command[];
 }
 
 const toText = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
@@ -52,14 +55,17 @@ export function saveWorld(w: World): SaveData {
     delete mind.route;
     return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), brain: mind as Omit<Brain, 'route'> };
   });
-  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources) };
+  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands) };
 }
 
 export function loadWorld(d: SaveData): World {
-  if (d.v !== SAVE_VERSION) throw new Error('version');
+  // Las partidas de versiones anteriores se siguen pudiendo jugar: lo que no traían toma su valor inicial.
+  if (!(d.v >= 1 && d.v <= SAVE_VERSION)) throw new Error('version');
   const w = new World(d.setup);
   for (const k of ANTS) {
-    const a = w[k], b = toBytes(d.ants[k]);
+    const a = w[k];
+    if (d.ants[k] === undefined) { a.fill(0); continue; }
+    const b = toBytes(d.ants[k]);
     if (b.length > MAX_ANTS * a.BYTES_PER_ELEMENT) throw new Error('datos');
     a.fill(0);
     new Uint8Array(a.buffer).set(b);
@@ -67,7 +73,7 @@ export function loadWorld(d: SaveData): World {
   d.colonies.forEach((s, i) => {
     const c = w.colonies[i], { ph, brain, ...rest } = s;
     Object.assign(c, rest); c.sp = SPECIES[s.species];
-    c.brain = { ...brain, route: null };
+    c.brain = { ...newBrain(), ...brain, route: null };
     ph.forEach((t, k) => unpackGrid(t, c.ph[k]));
   });
   w.prey = d.prey; w.sources = d.sources;
@@ -76,7 +82,7 @@ export function loadWorld(d: SaveData): World {
   Object.assign(w, d.scalars);
   w.rng.s.set(d.rng);
   w.indexSources();
-  d.colonies.forEach((s, i) => { const c = w.colonies[i]; w.computeHome(c); c.homeDirty = s.homeDirty; if (c.emig) w.emigField(c); });
-  w.events.length = 0; w.commands.length = 0;
+  d.colonies.forEach((s, i) => { const c = w.colonies[i]; w.computeHome(c); c.homeDirty = s.homeDirty; if (c.emig) w.emigField(c); c.flags.forEach((_, k) => w.warField(c, k)); if (c.strike) w.warField(c, 2); });
+  w.events.length = 0; w.commands = d.commands ?? [];
   return w;
 }

@@ -38,3 +38,21 @@ Decisiones tomadas sin consultar, con su motivo.
 20. **Las colonias sin futuro se extinguen.** Una reina sin obreras, cría ni comida podía aguantar para siempre y dejar la partida sin final.
 21. **La IA completa el rastro antes de repasarlo.** Gastaba la feromona cerca de casa y nunca llegaba a rivales lejanas.
 22. **Repetir el torneo tras cada cambio de reglas.** Cada ajuste se validó con semillas que no se usaron para ajustar.
+
+## Jugabilidad
+23. **Por qué esperar compañía no ayudaba (revisa la 10).** `tools/asalto.ts` manda las mismas guerreras contra el mismo nido, en goteo o
+    juntas. En goteo hieren a la reina entre un 0 y un 6 %; juntas, entre un 16 y un 100 %. La idea era buena, pero la prueba anterior
+    esperaba donde las defensoras ya las alcanzaban, y además iban llegando de una en una. Ahora se reúnen lejos, salen en cuadrillas de
+    cinco o más y marchan todas al paso de la más lenta. Las partidas de la IA con reina muerta pasan del 64 al 98 %.
+24. **La marca va dentro de Ataque.** Un toque pone, mueve o quita la marca y arrastrar pinta el rastro de siempre. Así no hace falta otro
+    botón en la barra. Hay dos marcas como máximo.
+25. **Atacar por dos lados.** Si dos columnas entran con más de 60 grados de separación, las defensoras pegan un 40 % menos y más asaltantes
+    llegan a la reina. En campo abierto, morder por la espalda hace un 35 % más de daño.
+26. **Atacar un nido vacío.** La probabilidad de llegar a la reina crece cuando hay menos defensoras dentro que asaltantes.
+27. **El aviso sale al reunirse la columna,** no al llegar a la puerta. Con la IA normal da unos 30 s de margen.
+28. **Reinas un 50 % más resistentes y curación más lenta.** El asalto en grupo acababa las partidas en 5 minutos. La curación lenta hace que
+    un asalto a medias también cuente para el siguiente.
+29. **El guardado incluye las órdenes pendientes.** Faltaban, y al cargar justo después de una orden la partida se desviaba. Las partidas del
+    formato 1 se siguen abriendo: lo que no traían toma su valor inicial.
+30. **Los bots no se afinan.** Aprenden cada orden nueva y sus reglas quedan fijas después. En la fase 1 se corrigió un fallo del competente:
+    disolvía su columna ante cualquier aviso aunque ya la tuviera lista.

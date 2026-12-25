@@ -346,6 +346,7 @@ export class Scene {
     this.ambient(w, dt);
     const kin = w.colonies.filter((c) => c.species === w.colonies[o.colony].species).length > 1;
     this.rivalTint = (col): number => (col === o.colony && !o.watch ? 0 : kin ? 5 : 2);
+    this.focus = o.colony; this.hideFlags = !!o.watch;
     const lists = this.collect(w, alpha, dt);
     for (const m of lists.antMeshes) m.m.upload();
     for (const m of lists.propMeshes) m.upload();
@@ -455,6 +456,8 @@ export class Scene {
 
   /** Tamaño en píxeles desde el que una hormiga usa la malla fina. Sube si hay muchas en pantalla. */
   private fine = 46;
+  private focus = 0;
+  private hideFlags = false;
   private rivalTint: (col: number) => number = () => 0;
   private lane = new Float32Array(4096);
   private collect(w: World, alpha: number, dt: number): { antMeshes: AntBatch[]; propMeshes: Mesh[] } {
@@ -556,6 +559,9 @@ export class Scene {
     }
     // Balsas vacías esperando: se marca el punto de embarque con ondas.
     for (const c of w.colonies) if (c.raft && c.raft.phase === 0 && this.frame % 40 === 0) this.spark({ x: c.raft.lx, y: c.raft.ly, z: heightAt(m, c.raft.lx, c.raft.ly) + 0.1, s: 0.4, ds: 1.6, k: 2, c: [0.6, 0.9, 0.95], life: 1, a: 0.7, add: true });
+
+    // Marca de reunión: ondas del color de ataque que se abren en el suelo.
+    if (!this.hideFlags && this.frame % 36 === 0) for (const f of w.colonies[this.focus].flags) this.spark({ x: f.x, y: f.y, z: heightAt(m, f.x, f.y) + 0.1, s: 0.5, ds: 1.9, k: 2, c: [1, 0.42, 0.28], life: 1.5, a: 0.75, add: true });
 
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const q = this.corpses[i];
