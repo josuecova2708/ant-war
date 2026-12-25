@@ -24,7 +24,7 @@ Decisiones tomadas sin consultar, con su motivo.
     hormigas colgantes para Eciton. Las obreras de cámara que se ven dentro son decorado: representan a las que nunca salen.
 12. **Rastros más tenues al no pintar.** Tapaban el terreno. Vuelven a su intensidad al elegir una feromona.
 13. **La dificultad cambia la economía de la rival.** Que la IA decidiera más o menos a menudo casi no se notaba (57-60 % de victorias entre
-    niveles contiguos). Ahora la comida le rinde un 70, 100 o 125 %. Con eso normal gana a fácil 28 de 30 y difícil a normal 23 de 30.
+    niveles contiguos). Ahora la comida le rinde un 70, 100 o 125 % (la normal pasó al 95 % en la decisión 53). Con eso normal gana a fácil 28 de 30 y difícil a normal 23 de 30.
     Es una ventaja, no una IA más lista, y por eso la pantalla de preparación lo dice.
 14. **Hasta tres rivales.** La segunda y la tercera salen de la semilla para que el mapa siga siendo reproducible.
 15. **La rival del tutorial no cría.** Si crecía, quien tardaba en aprender llegaba al último paso contra una colonia imposible.
@@ -87,3 +87,19 @@ Decisiones tomadas sin consultar, con su motivo.
     vez dentro la columna ya ha ganado; lo que contaba era cuándo llega el primer asalto de la IA. En normal pasa de 340 a 430 s.
 46. **La inanición quita un porcentaje de la vida de la reina.** Era una cantidad fija, y con reinas más resistentes tardaba más de tres minutos.
 47. **La campaña no tiene final de temporada.** Cada capítulo ya trae su propio objetivo. Los lugares y los demás eventos sí aparecen.
+48. **La crónica solo anota.** `src/sim/story.ts` guarda asaltos, entradas al nido y lugares tomados sin cambiar la partida. Los guardados
+    anteriores cargan sin ella y su resumen sale con menos detalle.
+49. **Una sola causa, con cifras.** El resumen de una derrota da el motivo principal y un consejo, no una lista. El momento decisivo es el mayor
+    vaivén de población, y pesa más con colonias grandes: si no, señalaba escaramuzas del primer minuto.
+50. **Etiquetas de rastro solo cuando interesan.** Cuántas lo siguen y qué traen se ve al pintar y durante 30 segundos. Fijas tapaban el mapa.
+51. **Las que huyen dicen por qué,** con un cartel breve. Las exploradoras no cuentan: huir es parte de su trabajo.
+52. **Expedición: 3, 2, 1, 1 y 1 adaptaciones por mapa y un segundo intento en todo el viaje.** Se conservan las adaptaciones, no las hormigas,
+    para que cada mapa empiece como una partida normal.
+53. **La IA normal cosecha al 95 %.** El bot competente ganaba el 57 % y la meta era del 60 al 75 %. Se cambió la rival y no el bot. Con semillas
+    nuevas gana el 67 %.
+54. **Atta: crecer no servía y la guerra arrasaba.** El hongo limitaba la comida, así que cargar más hojas no daba nada: ahora esas adaptaciones
+    mejoran el jardín. El golpe en área de las supersoldados ganaba 40 de 44 partidas y se quitó; a cambio, la soldado base es más fuerte.
+55. **La campaña usa lo nuevo.** El capítulo 1 pide tomar un lugar y el tutorial lo enseña. Las partidas en calma no tienen eventos.
+56. **Colores de colonia sin cambios en la gráfica.** El tercero y el cuarto se confunden con algunos daltonismos. Como identifican a cada colonia
+    en todo el juego, la gráfica añade formas, nombres y una tabla con las cifras.
+57. **Fallo corregido en la niebla.** Con pocos fotogramas por segundo, el fundido se pasaba de largo y oscurecía terreno que sí se veía.

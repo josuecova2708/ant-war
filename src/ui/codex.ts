@@ -32,6 +32,9 @@ export const SOURCES: Record<string, { cite: string; url: string }> = {
   dejean: { cite: 'Dejean, A. y cols. (2025). Insect Science 32: 1096-1118.', url: 'https://doi.org/10.1111/1744-7917.13461' },
   exelis: { cite: 'Exélis, M. P. y cols. (2025). PLOS ONE 20: e0326030.', url: 'https://doi.org/10.1371/journal.pone.0326030' },
   newey: { cite: 'Newey, P. S. y cols. (2010). Ecology 91: 2366-2372.', url: 'https://doi.org/10.1890/09-0561.1' },
+  tuma: { cite: 'Tuma, J., Eggleton, P. y Fayle, T. M. (2020). Biological Reviews 95: 555-572.', url: 'https://doi.org/10.1111/brv.12577' },
+  bluthgen: { cite: 'Blüthgen, N. y cols. (2000). Oecologia 125: 229-240.', url: 'https://doi.org/10.1007/s004420000449' },
+  camargo: { cite: 'Camargo, R. S. y cols. (2026). Scientific Reports 16: 22294.', url: 'https://doi.org/10.1038/s41598-026-51306-3' },
   robinson: { cite: 'Robinson, E. J. H. y cols. (2005). Nature 438: 442.', url: 'https://doi.org/10.1038/438442a' },
 };
 
@@ -106,7 +109,10 @@ export const CODEX: Entry[] = [
     real: [
       { t: 'Caminan en trípode: apoyan tres patas mientras mueven las otras tres. Se midió en doce especies.', s: ['zollikofer'] },
       { t: 'Algunas hormigas usan señales negativas. La hormiga faraón marca con un repelente los ramales que no llevan a nada.', s: ['robinson'] },
+      { t: 'La depredación es la relación más extendida entre hormigas y termitas. Muchas especies generalistas las cazan cuando se les presenta la ocasión.', s: ['tuma'] },
+      { t: 'En el dosel de una selva del Orinoco, los néctares de fuera de las flores y la melaza de insectos chupadores iban de la mano con la abundancia de hormigas. La melaza de cada árbol solía quedar en manos de una sola colonia.', s: ['bluthgen'] },
+      { t: 'Fundar una colonia sale mal casi siempre. De 300 nidos de una cortadora marcados tras un vuelo nupcial en terreno abierto, a los cuatro meses seguían activos 30. En una zona con sombra, 135 de otros 300.', s: ['camargo'] },
     ],
-    game: ['Las cinco especies no comparten territorio. El juego las reúne.', 'Cada hormiga decide con lo que percibe a su alrededor. No hay una orden que llegue a todas.', 'Para volver al nido siguen un olor colonial que crece al acercarse. Las hormigas reales combinan memoria del trayecto, vista y olor.', 'Un día dura 4 minutos y 20 segundos, y una obrera nace en menos de un minuto.', 'Los tamaños entre especies están comprimidos: la diferencia real es mayor.', 'La feromona de peligro repele a todas por igual. Es una idea inspirada en la señal negativa de la hormiga faraón.'],
+    game: ['Las cinco especies no comparten territorio. El juego las reúne.', 'Los lugares se ganan por mayoría dentro de un círculo de piedras. El árbol de néctar que hace correr más a toda la colonia es un invento.', 'Los eventos se anuncian con 28 segundos y se turnan. En la selva nadie avisa.', 'La gran crecida cierra la partida a los once minutos y medio. Ninguna de las cinco vive una sola temporada.', 'Las etiquetas de los rastros y los motivos de huida son para quien juega. Cada hormiga solo nota lo que tiene cerca.', 'Cada hormiga decide con lo que percibe a su alrededor. No hay una orden que llegue a todas.', 'Para volver al nido siguen un olor colonial que crece al acercarse. Las hormigas reales combinan memoria del trayecto, vista y olor.', 'Un día dura 4 minutos y 20 segundos, y una obrera nace en menos de un minuto.', 'Los tamaños entre especies están comprimidos: la diferencia real es mayor.', 'La feromona de peligro repele a todas por igual. Es una idea inspirada en la señal negativa de la hormiga faraón.'],
   },
 ];

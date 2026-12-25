@@ -16,6 +16,7 @@ import { Guide } from './tutorial.ts';
 import { WarPanel } from './warpanel.ts';
 import { AdaptPanel } from './adapt.ts';
 import { WildPanel } from './wildpanel.ts';
+import { TrailPanel } from './trails.ts';
 import { HITOS } from '../sim/perks.ts';
 import { sound } from '../audio/audio.ts';
 
@@ -32,7 +33,7 @@ export interface GameHost {
   onEvents(ev: GameEvent[], g: Game): void;
 }
 
-export type Mode = 'rapida' | 'campana' | 'tutorial' | 'observar';
+export type Mode = 'rapida' | 'campana' | 'tutorial' | 'observar' | 'expedicion';
 export interface GameOpts { mode: Mode; level?: number; chapter?: Level; world?: World }
 
 /** Sesión de partida: avanza la simulación, dibuja, recibe entrada y mantiene el HUD. */
@@ -70,6 +71,7 @@ export class Game {
   war: WarPanel | null = null;
   adapt: AdaptPanel | null = null;
   wild!: WildPanel;
+  trails!: TrailPanel;
   /** Hay un dedo o el ratón trabajando sobre el mapa: no se interrumpe con cartas. */
   busy = false;
   private goals: { bar: HTMLElement; num: HTMLElement; e: HTMLElement; ok: boolean }[] = [];
@@ -126,12 +128,12 @@ export class Game {
     if (this.keys.has('s') || this.keys.has('arrowdown')) cam.ty += k;
     if (w.events.length) {
       const ev = w.events.filter((e) => this.watch || e.col === this.me || e.k === 'thunder' || e.k === 'queen' || e.k === 'omen' || e.k === 'event' || (e.k === 'take' && e.h === this.me) || visible(w, this.c, e.x, e.y)); w.events.length = 0;
-      s.consume(ev); this.alerts(ev); this.wild.events(ev); this.host.onEvents(ev, this);
+      s.consume(ev); this.alerts(ev); this.wild.events(ev); this.trails.events(ev); this.host.onEvents(ev, this);
     }
     this.draw(this.acc / DT, dt);
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.15; this.updateHud(); }
-    this.updateTags(); this.war?.place(); this.wild.place();
+    this.updateTags(); this.war?.place(); this.wild.place(); this.trails.place();
     this.guide?.update(this, dt, () => sound.ui('aviso'));
     const ch = this.opts.chapter;
     if (ch && !this.ended) { const v = judge(ch, w, this.me); if (v !== 'sigue') { this.ended = true; this.host.onEnd(v === 'gana'); } } else if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
@@ -229,7 +231,7 @@ export class Game {
     if (this.tool === 'borrar') { this.send({ t: 'erase', col: this.me, x: x1, y: y1 }); return; }
     const ch = CHANNEL[this.tool];
     if (ch === undefined) return;
-    sound.ui('pinta');
+    sound.ui('pinta'); this.trails.painted();
     if (this.c.paint < 1) this.toastOnce('paint', 'Reserva de feromona agotada: se recarga sola', '', 3);
     this.send({ t: 'paint', col: this.me, ch, x0, y0, x1, y1 });
   }
@@ -245,6 +247,7 @@ export class Game {
       return;
     }
     for (const p of w.prey) if (Math.hypot(p.x - x, p.y - y) < 2.4 && visible(w, this.c, p.x, p.y)) { this.toast({ oruga: 'Oruga: lenta y sin defensas', escarabajo: 'Escarabajo: blindado, muerde', saltamontes: 'Saltamontes: huye a saltos', arana: 'Araña: caza hormigas, evítala o ataca en grupo' }[p.kind]); return; }
+    if (!this.watch) this.trails.info(x, y);
   }
   setTool(t: Tool): void {
     this.tool = t;
@@ -370,7 +373,7 @@ export class Game {
       r.hint = H.appendChild(el('div.panel.hint', { hidden: true }));
       this.war = new WarPanel(this);
     }
-    this.wild = new WildPanel(this);
+    this.wild = new WildPanel(this); this.trails = new TrailPanel(this);
     if (this.opts.chapter) this.buildGoals(this.opts.chapter);
     r.nestBtn.dataset.nest = '';
     this.updateHud();

@@ -1,5 +1,6 @@
 import type { SpeciesId } from './species.ts';
 import type { Colony, World } from './world.ts';
+import { tell } from './story.ts';
 
 /**
  * Adaptaciones. Al alcanzar un hito la colonia elige una de tres. Cada una cambia una regla, no solo un número.
@@ -8,14 +9,14 @@ import type { Colony, World } from './world.ts';
 export interface Mods {
   loadSpeed: number; trailSpeed: number; trailKeep: number; carry: number; loadArmor: number; memory: number;
   meat: number; nectar: number; honey: number; brood: number; cheap: number; pop: number; larder: number;
-  tox: number; nestDef: number; homeDmg: number; homeR: number; queen2: number; call: number;
+  /** Cuánto hongo sale de cada hoja. */ compost: number; tox: number; nestDef: number; homeDmg: number; homeR: number; queen2: number; call: number;
   levy: number; guardHp: number; guardCost: number; splash: number; pin: number; dot: number; aura: number; reach: number; mob: number; raid: number;
   fan: number; march: number; float: number; night: number; dark: number; nomad: number; sight: number; camp: number;
   nestCheap: number; barracks: number; grudge: number; turf: number; prey: number; raft: number; stun: number;
 }
 export const NO_MODS: Mods = {
   loadSpeed: 1, trailSpeed: 1, trailKeep: 0, carry: 1, loadArmor: 1, memory: 0, meat: 1, nectar: 1, honey: 0, brood: 1, cheap: 1, pop: 0, larder: 0,
-  tox: 0, nestDef: 1, homeDmg: 1, homeR: 0, queen2: 0, call: 0, levy: -1, guardHp: 1, guardCost: 1, splash: 0, pin: 0, dot: 0, aura: 0, reach: 0, mob: 0, raid: 1,
+  compost: 1, tox: 0, nestDef: 1, homeDmg: 1, homeR: 0, queen2: 0, call: 0, levy: -1, guardHp: 1, guardCost: 1, splash: 0, pin: 0, dot: 0, aura: 0, reach: 0, mob: 0, raid: 1,
   fan: 0, march: 1, float: 0, night: 0, dark: 1, nomad: 0, sight: 0, camp: 0, nestCheap: 1, barracks: 0, grudge: 1, turf: 1, prey: 1, raft: 0, stun: 0,
 };
 export interface Perk { id: string; sp: SpeciesId; name: string; icon: string; style: 0 | 1; /** Qué cambia en la partida. */ does: string; /** De dónde sale. */ bio: string; src: string; mods: Partial<Mods> }
@@ -24,12 +25,12 @@ const P = (sp: SpeciesId, style: 0 | 1, id: string, icon: string, name: string, 
 export const PERKS: Perk[] = [
   // Cortadora
   P('atta', 0, 'caminos', 'comida', 'Caminos despejados', 'Sobre un rastro de comida corren un 45 % más, y ese rastro dura el doble.', 'Atta limpia de hojarasca sus caminos principales.', 'bochynek', { trailSpeed: 1.45, trailKeep: 0.5 }),
-  P('atta', 0, 'escondites', 'hoja', 'Montones de hojas', 'Cada cortadora carga un 60 % más.', 'Si la entrada se atasca dejan montones de hojas, que luego se recogen mejor que las sueltas.', 'hart', { carry: 1.6 }),
-  P('atta', 0, 'gongilidias', 'hongo', 'Despensa de hongo', 'Cabe medio jardín más por cámara. Si falta comida, el hongo se convierte en alimento.', 'El hongo produce bultos ricos en lípidos, las gongilidias, que comen obreras y larvas.', 'khadempour', { larder: 1 }),
-  P('atta', 0, 'autoestopistas', 'hormiga', 'Mínimas de escolta', 'Quien lleva hoja recibe la mitad de daño y no suelta la carga.', 'Las mínimas viajan sobre la hoja y protegen a quien la lleva.', 'yackulic', { loadArmor: 0.5, loadSpeed: 1.12 }),
-  P('atta', 0, 'basurero', 'peligro', 'Basurero tóxico', 'Las invasoras pierden vida cada segundo dentro de tu nido.', 'Los desechos acumulan patógenos; en zonas húmedas los guardan en cámaras aparte.', 'farji', { tox: 2.6 }),
-  P('atta', 1, 'medias', 'ataque', 'Todas a la guerra', 'La mitad de las cortadoras acude también a la marca de reunión.', 'En las batallas entre Atta, el grueso de la pelea lo llevan las obreras medias.', 'champer', { levy: 0.5 }),
-  P('atta', 1, 'supersoldados', 'reina', 'Supersoldados', 'Los soldados aguantan el doble y su mordida alcanza a las vecinas. Cuestan un 35 % más.', 'En Atta laevigata, los soldados acuden más ante un vertebrado que ante otras hormigas.', 'champer', { guardHp: 2, splash: 0.5, guardCost: 1.35 }),
+  P('atta', 0, 'escondites', 'hoja', 'Montones de hojas', 'Cada cortadora carga un 60 % más, y el jardín aprovecha las hojas un 40 % mejor.', 'Si la entrada se atasca dejan montones de hojas, que luego se recogen mejor que las sueltas.', 'hart', { carry: 1.6, compost: 1.4 }),
+  P('atta', 0, 'gongilidias', 'hongo', 'Despensa de hongo', 'El hongo da un 50 % más de comida y cabe medio jardín más por cámara.', 'El hongo produce bultos ricos en lípidos, las gongilidias, que comen obreras y larvas.', 'khadempour', { larder: 1 }),
+  P('atta', 0, 'autoestopistas', 'hormiga', 'Mínimas de escolta', 'Quien lleva hoja recibe la mitad de daño y camina un 25 % más rápido.', 'Las mínimas viajan sobre la hoja y protegen a quien la lleva.', 'yackulic', { loadArmor: 0.5, loadSpeed: 1.25 }),
+  P('atta', 0, 'basurero', 'peligro', 'Basurero tóxico', 'Dentro de tu nido, las invasoras pierden vida cada segundo y tus defensoras pegan un 60 % más.', 'Los desechos acumulan patógenos; en zonas húmedas los guardan en cámaras aparte.', 'farji', { tox: 6, nestDef: 1.6 }),
+  P('atta', 1, 'medias', 'ataque', 'Todas a la guerra', 'Una de cada tres cortadoras acude también a la marca de reunión.', 'En las batallas entre Atta, el grueso de la pelea lo llevan las obreras medias.', 'champer', { levy: 0.35 }),
+  P('atta', 1, 'supersoldados', 'reina', 'Supersoldados', 'Menos y más duros: los soldados aguantan un 30 % más y cuestan un 40 % más.', 'En Atta laevigata, los soldados acuden más ante un vertebrado que ante otras hormigas.', 'champer', { guardHp: 1.3, guardCost: 1.4 }),
   P('atta', 1, 'chirrido', 'sonido', 'Chirrido de auxilio', 'Cuando muerden a una, las que están cerca acuden a pelear.', 'Una cortadora atrapada vibra, y las demás la buscan y la desentierran.', 'markl', { call: 13, homeDmg: 1.15, homeR: 260 }),
   // Legionaria
   P('eciton', 0, 'carriles', 'comida', 'Tres carriles', 'Las cargadas van un 40 % más rápido y las columnas no se frenan.', 'Forman carriles: las que vuelven cargadas van por el centro.', 'couzin', { loadSpeed: 1.4, march: 1.12 }),
@@ -57,7 +58,7 @@ export const PERKS: Perk[] = [
   P('paraponera', 1, 'poneratoxina', 'ponzona', 'Poneratoxina', 'Una de cada tres picaduras paraliza, sin gastar la habilidad.', 'Inyectada en larvas de insecto, su toxina las paraliza.', 'szolajska', { stun: 0.33 }),
   P('paraponera', 1, 'arbol', 'brote', 'Guerra por el árbol', 'Casi todas las forrajeras acuden a la marca, y en el asalto golpean un 20 % más.', 'Defienden el árbol donde comen frente a colonias de cortadoras.', 'champer', { levy: 0.8, raid: 1.2 }),
   P('paraponera', 1, 'chirrido', 'sonido', 'Chirrido', 'Cuando atacan a una, las que están cerca acuden.', 'Chirrían al defender el nido.', 'wpara', { call: 17, homeDmg: 1.1, homeR: 300 }),
-  P('paraponera', 1, 'noche', 'luna', 'Turno de noche', 'De noche corren y golpean un 40 % más.', 'La mayor parte sale a forrajear de noche.', 'mccluskey', { dark: 1.4 }),
+  P('paraponera', 1, 'noche', 'luna', 'Turno de noche', 'De noche corren y golpean un 30 % más.', 'La mayor parte sale a forrajear de noche.', 'mccluskey', { dark: 1.3 }),
   // Tejedora
   P('oecophylla', 0, 'melaza', 'comida', 'Rebaños de cochinillas', 'Cada nido de hojas da comida constante.', 'Protegen a insectos chupadores y beben la melaza que sueltan.', 'woeco', { honey: 0.14 }),
   P('oecophylla', 0, 'cadenas', 'tejer', 'Cadenas vivas', 'Tejer un nido cuesta menos de la mitad y tarda la mitad.', 'Se agarran por la cintura y tiran en cadena para juntar hojas grandes.', 'woeco', { nestCheap: 0.45 }),
@@ -85,13 +86,16 @@ export function modsOf(sp: SpeciesId, ids: string[]): Mods {
   }
   return m;
 }
+/** Cuántas adaptaciones puede elegir en esta partida. En expedición son menos, porque se conservan las anteriores. */
+export const picksOf = (w: World, c: Colony): number => Math.min(HITOS.length, w.setup.colonies[c.id]?.picks ?? HITOS.length);
 /** Al llegar a un hito se sortean tres opciones, siempre con los dos estilos representados. */
 export function offer(w: World, c: Colony): void {
-  if (c.offer || c.perks.length >= HITOS.length || c.level >= HITOS.length || c.xp < HITOS[c.level]) return;
+  if (c.offer || c.level >= picksOf(w, c) || c.xp < HITOS[c.level]) return;
   const free = PERKS.filter((p) => p.sp === c.species && !c.perks.includes(p.id));
   for (let i = free.length - 1; i > 0; i--) { const j = w.rng.int(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
   const three = free.slice(0, 3);
   if (three.every((p) => p.style === three[0].style)) { const q = free.slice(3).find((p) => p.style !== three[0].style); if (q) three[2] = q; }
+  if (!three.length) return;
   c.level++;
   c.offer = three.map((p) => p.id);
   w.note('offer', c.nests[0].x, c.nests[0].y, c.id);
@@ -100,4 +104,5 @@ export function adapt(w: World, c: Colony, id: string): void {
   if (!c.offer?.includes(id)) return;
   c.offer = null; c.perks.push(id); c.mods = modsOf(c.species, c.perks);
   w.note('adapt', c.nests[0].x, c.nests[0].y, c.id);
+  tell(w, 'cambia', c.id, -1, 0, 0, 0, id);
 }

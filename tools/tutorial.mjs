@@ -23,7 +23,7 @@ const play = (mobile) => async (p, shot) => {
       if (key !== 'peligro') await run(4);
     } else if (key === 'soldados') { if (mobile && await p.locator('.castes.open').count() === 0) await p.click('.top .only-m'); await p.click('[aria-label="Más Soldados"]'); }
     else if (key === 'nido' || key === 'volver') { if (mobile && await p.locator('.castes.open').count()) await p.click('.top .only-m'); await p.click('.top [data-nest]'); }
-    else if (key === 'reunir') { const m = await mark(); await look(m[0], m[1]); await p.click('[data-tool=ataque]'); await tap(...await at(m[0], m[1])); }
+    else if (key === 'reunir' || (key === 'lugar' && !await p.evaluate(() => hj.game.c.flags.length))) { const m = await mark(); await look(m[0], m[1]); await p.click('[data-tool=ataque]'); await tap(...await at(m[0], m[1])); }
     else if (key === 'elegir') { await p.waitForTimeout(400); if (await p.locator('.card').count()) await p.locator('.card').first().click(); }
     else if (key === 'asaltar') { await run(6); if (await p.evaluate(() => hj.game.c.flags.reduce((a, f) => a + (f.n >= f.called * 0.65 && f.n >= 8 ? 1 : 0), 0))) await p.click('.btn.war'); }
     else if (key === 'reina') { await run(5); if (await p.locator('.btn.war:visible').count() && await p.evaluate(() => hj.game.c.flags.some((f) => f.n > 9))) await p.click('.btn.war'); }

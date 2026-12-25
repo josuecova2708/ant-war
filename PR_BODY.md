@@ -1,48 +1,61 @@
-# Hojarasca: juego de estrategia sobre colonias de hormigas
+# Jugabilidad: que las decisiones del jugador cuenten
 
-Juego web completo en TypeScript, Vite y WebGL2, sin backend ni recursos externos salvo dos tipografías libres. El jugador elige qué
-castas criar y pinta feromonas; cada hormiga decide sola con información local.
+Atacar, explorar, evolucionar y disputar el mapa pasan a ser decisiones. El control sigue siendo indirecto y el arte no se rehace. Va hacia
+`juego-colonias`.
 
-![Partida](docs/juego.jpg)
+## Antes y después
+Partidas espejo contra la IA normal, 15 minutos como máximo, con bots que solo usan órdenes de jugador. Los bots van de 20 partidas (antes) a
+40 (después), y el competente, a 100. La columna «después» usa semillas que no sirvieron para ajustar.
 
-## Hecho
-- Simulación determinista separada del dibujo, con guardado exacto.
-- Cinco especies con mecánicas propias, castas, combate, invasión del nido y muerte de la reina.
-- Tres terrenos por semilla, lluvia con crecidas, día y noche, presas, y rival con tres dificultades.
-- Partida rápida (hasta tres rivales), campaña de cinco capítulos, observación, tutorial jugable y enciclopedia con fuentes.
-- Arte, animación, iconos, efectos y música generados por código. Vista del nido distinta por especie.
-- Escritorio, móvil vertical y apaisado. Guardado local, pausa y x1, x2, x4.
+| | Antes | Después | Meta |
+|---|---|---|---|
+| Pasivo, victorias | 4 de 20 | 1 de 40 | menos del 5 % |
+| Recolector | 6 de 20 | 0 de 40 | |
+| Agresivo desde el inicio | 0 de 20 | 0 de 40 | |
+| Agresivo desde los 200 s | 4 de 20 | 0 de 40 | |
+| **Competente** | 6 de 20, 3 matando a la reina | **67 de 100, 65 matando a la reina** | 60 a 75 % |
+| Tramo más largo sin bajas (competente, mediana) | 130 s | 68 s | |
+| Tramo sin combate, evento ni decisión (competente, mediana) | sin medir | 46 s | menos de 60 s |
+| Acaban antes de 15 min (competente) | 11 de 20 | 100 de 100 | más del 85 % |
+| Duración (competente, mediana) | sin medir | 7,7 min | 8 a 12 min |
+| Victorias por especie en el torneo | 44,1 a 55,1 % | 42,7 a 57,8 % | 42 a 58 % |
+
+Dos matices sobre las metas:
+- Para que el competente pasara del 57 % se bajó la cosecha de la IA normal al 95 %. Los bots no se tocaron.
+- La duración mediana queda algo por debajo de los 8 minutos. En el torneo entre IA la media es de 9,4.
+
+## Qué cambia
+| | |
+|---|---|
+| ![Lugar tomado y columna lista](docs/lugar.jpg) | ![Elegir una adaptación](docs/cartas.jpg) |
+| ![Rastros con su efecto](docs/rastros.jpg) | ![Resumen de una derrota](docs/resumen.jpg) |
+
+<p><img src="docs/movil-lugar.jpg" width="250" alt="Un lugar tomado, en un celular"> <img src="docs/movil-resumen.jpg" width="250" alt="Resumen final en un celular"></p>
+
+- **Atacar:** punto de reunión, asalto en grupo, ataque por dos lados, retirada y aviso antes de que llegue una columna rival.
+- **Explorar:** niebla para el jugador y para la IA, último dato visto y exploradoras.
+- **Evolucionar:** una adaptación de tres en cada hito, ocho por especie, para crecer o para la guerra.
+- **Ritmo:** lugares en disputa, eventos anunciados y una gran crecida que cierra la partida.
+- **Entender:** cuántas siguen cada rastro y qué traen, por qué huyen, y un resumen con gráfica, momento decisivo, causa y consejo.
+- **Expedición:** cinco mapas seguidos conservando adaptaciones.
+- Tutorial, campaña y enciclopedia actualizados. Las partidas guardadas con formatos anteriores siguen cargando.
+
+![Expedición](docs/expedicion.jpg)
 
 ## Comprobado
-- `npm run check`: lint, tipos, 44 pruebas y build.
-- En Chrome real, escritorio y tamaño de móvil: todas las pantallas sin errores de consola, tutorial completado con entrada real,
-  guardar y continuar, finales de capítulo y un barrido que pulsa todos los botones.
-- Audio medido en la salida: no satura, y con el volumen a cero queda en silencio.
+- `npm run check`: lint, tipos, 71 pruebas y build.
+- En Chrome, en escritorio y tamaño de celular: tutorial completo con entrada real, expedición, derrota y resumen, sin errores de consola.
 - Campaña: la IA normal gana los cinco capítulos y ninguno se gana sin jugar.
-
-## Medidas
-Portátil i5-12450H con batería, Chrome 159, unas 980 hormigas, mediana de tres pasadas.
-
-| Caso | Mapa entero | Vista de juego |
-|---|---|---|
-| 1080p, RTX 3050 Laptop, sin tope | 305 fps | 413 fps |
-| 1080p, Intel UHD, sin tope | 58 fps | 67 fps |
-| 1080p, Intel UHD, tope de 60 | 58 fps | 43 fps |
-| Móvil emulado, CPU de 4 a 7 veces más lenta | 43 fps | 44 fps |
-
-Balance en 640 partidas: entre 44,1 % y 55,1 % de victorias por especie. El detalle está en el README.
-
-## Limitaciones
-- En la gráfica integrada con batería, 1000 hormigas no mantienen 60 fps siempre. La calidad automática baja la resolución.
-- Sin prueba en un teléfono físico ni en Firefox o Safari.
-- Hay emparejamientos desiguales (hormiga bala 77 % contra cortadora), aunque el total por especie esté equilibrado.
-- El 36 % de las partidas entre IA llega al límite de 15 minutos sin reina muerta.
-- La dificultad cambia sobre todo el rendimiento de la comida de la rival (70, 100 o 125 %), no su inteligencia.
-- De varios artículos citados se leyó el resumen, no el texto completo.
+- Rendimiento con 1017 hormigas en Intel UHD, portátil enchufado: 79 fps con el mapa entero a 1080p y 90 en la vista de juego.
 
 ## Falta
-- Medir en teléfonos reales y con el portátil enchufado.
-- Mover la simulación a un worker para aliviar móviles lentos.
-- Afinar los emparejamientos uno a uno.
+- **Probarlo con personas.** Todo el balance sale de bots.
+- Probar en un teléfono físico, Firefox y Safari.
+- La cortadora es la especie más floja para el bot competente: 9 de 20, y 6 de 20 en la muestra anterior.
+- Emparejamientos desiguales: la tejedora gana el 81 % a la cortadora, y la cortadora el 69 % a la legionaria.
+- Los dos estilos no están igualados en todas: en partidas espejo, la guerra gana el 66 % en la cortadora y el 35 % en la legionaria.
+- De varios artículos citados en la enciclopedia se leyó el resumen, no el texto completo.
+
+Las medidas por fase están en `PLAN.md` y los motivos de cada cambio, en `DECISIONS.md`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

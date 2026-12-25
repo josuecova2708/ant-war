@@ -1,6 +1,7 @@
 import { ST } from './world.ts';
 import type { Colony, World } from './world.ts';
 import { clamp, datan2, len } from './math.ts';
+import { tell } from './story.ts';
 
 /**
  * Reunión y asalto. El jugador y la IA dejan marcas de reclutamiento; las guerreras acuden solas y salen juntas al dar la orden.
@@ -63,6 +64,7 @@ export function launch(w: World, c: Colony, foe: number): void {
   }
   s.left = s.sent;
   w.note('launch', p.x, p.y, c.id);
+  tell(w, 'sale', c.id, foe, s.sent);
 }
 /** Las que quedan sueltan la presa y vuelven a su marca, o al nido si ya no hay marca. */
 export function retreat(w: World, c: Colony): void {
@@ -78,6 +80,7 @@ export function retreat(w: World, c: Colony): void {
   }
   c.strike = null;
   w.note('retreat', p.x, p.y, c.id);
+  tell(w, 'retirada', c.id, s.foe);
 }
 export const gatherR = (f: Flag): number => 2 + 0.32 * Math.sqrt(f.called + 4);
 

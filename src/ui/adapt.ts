@@ -1,4 +1,4 @@
-import { HITOS, perkById } from '../sim/perks.ts';
+import { HITOS, perkById, picksOf } from '../sim/perks.ts';
 import type { Perk } from '../sim/perks.ts';
 import { sound } from '../audio/audio.ts';
 import type { Game } from './game.ts';
@@ -24,7 +24,7 @@ export class AdaptPanel {
   refresh(): void {
     const g = this.g, c = g.c, n = c.level;
     if (g.w.setup.plain) { this.list.parentElement!.hidden = true; return; }
-    const from = n ? HITOS[n - 1] : 0, left = n < HITOS.length;
+    const from = n ? HITOS[n - 1] : 0, left = n < picksOf(g.w, c);
     this.bar.style.transform = `scaleX(${left ? Math.max(0, Math.min(1, (c.xp - from) / (HITOS[n] - from))) : 1})`;
     this.meter.title = left ? 'Lo que falta para la próxima adaptación: crece con el tiempo, la comida, la exploración y el combate' : 'Todas las adaptaciones elegidas';
     if (this.shown !== c.perks.length) {

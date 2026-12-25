@@ -77,7 +77,7 @@ export function think(w: World, c: Colony): void {
   let mix = MIXES[c.species][wantWar ? 'war' : 'grow'];
   // Para pagar una obra la colonia deja de poner huevos un rato.
   const save = !b.attacking && c.cd <= 0 && c.brood.length > 3 && c.difficulty > 0 && c.food < w.abilityCost(c) + 8
-    && ((c.species === 'atta' && c.gardens < 6 && c.fungus > w.gardenCap(c) * 0.85) || (c.species === 'oecophylla' && c.nests.length < 5 && w.popOf(c) > 25 + c.nests.length * 22));
+    && ((c.species === 'atta' && c.gardens < 6 && c.fungus > c.gardens * 38) || (c.species === 'oecophylla' && c.nests.length < 5 && w.popOf(c) > 25 + c.nests.length * 22));
   if (save) mix = mix.map(() => 0);
   if (mix.some((v, i) => v !== c.mix[i])) w.commands.push({ t: 'mix', col: c.id, mix: mix.slice() });
 

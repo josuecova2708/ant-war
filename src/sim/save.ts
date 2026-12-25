@@ -19,6 +19,7 @@ export interface SaveData {
   ants: Record<string, string>; colonies: ColonyData[]; prey: Prey[]; sources: Source[];
   /** Órdenes dadas en el último paso que aún no se han aplicado. */
   commands?: Command[];
+  log?: World['log'];
   wild?: { places: World['places']; omen: World['omen']; bag: World['bag'] };
 }
 
@@ -57,7 +58,7 @@ export function saveWorld(w: World): SaveData {
     delete mind.route;
     return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), fog: packGrid(c.fog), brain: mind as Omit<Brain, 'route'> };
   });
-  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands), wild: structuredClone({ places: w.places, omen: w.omen, bag: w.bag }) };
+  return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands), log: structuredClone(w.log), wild: structuredClone({ places: w.places, omen: w.omen, bag: w.bag }) };
 }
 
 export function loadWorld(d: SaveData): World {
@@ -90,6 +91,6 @@ export function loadWorld(d: SaveData): World {
   w.rng.s.set(d.rng);
   w.indexSources();
   d.colonies.forEach((s, i) => { const c = w.colonies[i]; w.computeHome(c, s.seeds); c.homeDirty = s.homeDirty; if (c.emig) w.emigField(c); c.flags.forEach((_, k) => w.warField(c, k)); if (c.strike) w.warField(c, 2); if (c.scout) w.warField(c, 3); });
-  w.events.length = 0; w.commands = d.commands ?? [];
+  w.events.length = 0; w.commands = d.commands ?? []; w.log = d.log ?? [];
   return w;
 }

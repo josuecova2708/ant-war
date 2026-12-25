@@ -456,7 +456,7 @@ export class Scene {
   private drawFog(w: World, ci: number, vp: Float32Array, dt: number, b: ViewOpts['brush']): void {
     const gl = this.gl, c = w.colonies[ci], n = fogSide(w.map.n), A = this.fogA, now = w.time + 1, k = this.simDt === 0 && this.frame > 4 ? 0.02 : Math.min(1, dt * 2.6);
     if (this.frame % 2 === 0) {
-      for (let i = 0; i < A.length; i++) { const t = c.fog[i], g = t === 0 ? 1 : now - t < 2.5 ? 0 : 0.3; A[i] += (g - A[i]) * k * 2; this.fogB[i] = A[i] * 255; }
+      for (let i = 0; i < A.length; i++) { const t = c.fog[i], g = t === 0 ? 1 : now - t < 2.5 ? 0 : 0.3; A[i] += (g - A[i]) * Math.min(1, k * 2); this.fogB[i] = A[i] * 255; }
       this.bindTex(4, this.fogTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RED, gl.UNSIGNED_BYTE, this.fogB); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     } else this.bindTex(4, this.fogTex);

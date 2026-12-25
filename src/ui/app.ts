@@ -7,10 +7,10 @@ import type { SpeciesId } from '../sim/species.ts';
 import { BIOMES, BIOME_NAMES } from '../sim/map.ts';
 import type { Biome } from '../sim/map.ts';
 import { NestView } from '../render/nest.ts';
-import { el, fmtTime } from './dom.ts';
+import { el, fmtTime, setText } from './dom.ts';
 import { icon } from './icons.ts';
 import { Game } from './game.ts';
-import { PERKS } from '../sim/perks.ts';
+import { PERKS, perkById } from '../sim/perks.ts';
 import type { GameHost, GameOpts } from './game.ts';
 import { LEVELS } from './levels.ts';
 import { TUTORIAL } from './tutorial.ts';
@@ -20,6 +20,9 @@ import { loadWorld, saveWorld } from '../sim/save.ts';
 import { sound } from '../audio/audio.ts';
 import type { GameEvent } from '../sim/world.ts';
 import { PITCH } from './texts.ts';
+import { report } from './report.ts';
+import { STAGES, advance, newRun, runSetup } from './expedition.ts';
+import type { Run } from './expedition.ts';
 
 export type QualityKey = 'alta' | 'media' | 'baja';
 export const pickQuality = (): QualityKey => (store.settings.quality !== 'auto' ? store.settings.quality : window.innerWidth < 820 || window.innerHeight < 500 ? 'media' : 'alta');
@@ -139,9 +142,9 @@ export class App implements GameHost {
       ...(slot ? [b('play', `Continuar <small>${slot.label}</small>`, () => this.resume(), true)] : []),
       ...(first ? [b('brote', 'Aprender jugando', () => this.tutorial(), true)] : []),
       b('mapa', 'Campaña', () => this.campaign()),
+      b('emigrar', 'Expedición', () => this.expedition()),
       b('hoja', 'Partida rápida', () => this.setup()),
-      b('ojo', 'Observar', () => this.setup(true)),
-      el('div.duo', {}, b('libro', 'Enciclopedia', () => this.codex()), b('ajustes', 'Ajustes', () => this.settings()), ...(first ? [] : [b('brote', 'Tutorial', () => this.tutorial())])),
+      el('div.duo', {}, b('ojo', 'Observar', () => this.setup(true)), ...(first ? [] : [b('brote', 'Tutorial', () => this.tutorial())]), b('libro', 'Enciclopedia', () => this.codex()), b('ajustes', 'Ajustes', () => this.settings())),
     ];
   }
   private page(title: string, ...kids: Node[]): void {
@@ -153,8 +156,8 @@ export class App implements GameHost {
     this.saveIn = 30;
     const g = this.game;
     if (!g || g.ended || g.watch || g.opts.mode === 'tutorial' || g.w.time < 5) return;
-    const m = g.opts.mode === 'campana' ? 'campana' : 'rapida';
-    store.save({ when: Date.now(), mode: m, level: g.opts.level ?? -1, me: g.me, label: `${m === 'campana' ? `Capítulo ${g.opts.level! + 1}` : g.c.sp.name}, ${fmtTime(g.w.time)}`, data: saveWorld(g.w) });
+    const m = g.opts.mode === 'campana' || g.opts.mode === 'expedicion' ? g.opts.mode : 'rapida';
+    store.save({ when: Date.now(), mode: m, level: g.opts.level ?? -1, me: g.me, label: `${m === 'campana' ? `Capítulo ${g.opts.level! + 1}` : m === 'expedicion' ? `Expedición, mapa ${g.opts.level! + 1}` : g.c.sp.name}, ${fmtTime(g.w.time)}`, data: saveWorld(g.w) });
   }
   resume(): void {
     const slot = store.load();
@@ -187,6 +190,37 @@ export class App implements GameHost {
     this.start(l.setup, { mode: 'campana', level: i, chapter: l });
     const g = this.game!; g.setPause(true);
     const m = this.modal(el('p.latin', {}, `Capítulo ${i + 1}`), el('h2', {}, l.name), el('p', {}, l.story), el('p.note', {}, l.tip), el('button.btn.go', { onclick: () => { m.remove(); g.setPause(false); } }, 'Empezar'));
+  }
+
+  // ---------- Expedición ----------
+  /** Cinco mapas seguidos: el camino, lo que se lleva puesto y con qué especie empezar. */
+  expedition(): void {
+    const run = store.run(), best = store.progress.trek ?? 0;
+    const path = (r: Run | null): HTMLElement => el('ol.trek', {}, ...STAGES.map((s, i) => { const st = !r || i > r.stage ? '' : i < r.stage ? '.ok' : '.on'; return el(`li${st}` as 'li', {}, el('b', {}, `${i + 1}. ${s.name}`), el('span', {}, r && r.times[i] !== undefined ? `Superado en ${fmtTime(r.times[i])}` : s.text), el('small', {}, `${BIOME_NAMES[s.biome]} · ${['Fácil', 'Normal', 'Difícil'][s.diff]}${s.foes > 1 ? ' · dos rivales' : ''} · ${s.picks === 1 ? '1 adaptación' : `${s.picks} adaptaciones`}`)); }));
+    const lead = el('p.lead', {}, 'Cinco mapas seguidos con la misma colonia. Lo que elijas se queda contigo hasta el final. Si caes, puedes repetir un mapa una sola vez.');
+    if (run) {
+      const cv = el('canvas', { width: 300, height: 240 }), slot = store.load(), going = slot?.mode === 'expedicion';
+      this.scene.portrait(cv, run.species, 0, { heading: 0.7, fill: 0.8, tilt: 0.75 });
+      const quit = el('button.btn', { onclick: () => { if (quit.dataset.sure) { store.keepRun(null); if (going) store.drop(); this.expedition(); } else { quit.dataset.sure = '1'; quit.textContent = 'Toca otra vez para abandonar'; } } }, 'Abandonar la expedición');
+      this.page('Expedición', lead, el('div.trip', {}, el('section.panel.opts', {}, cv, el('h2', {}, SPECIES[run.species].name), this.worn(run), el('p.note', {}, run.spare ? 'Te queda una repetición.' : 'Ya has gastado la repetición.'),
+        el('button.btn.go', { onclick: () => (going ? this.resume() : this.leg(run)) }, going ? 'Continuar la partida' : `Empezar el mapa ${run.stage + 1}`), quit), path(run)));
+      return;
+    }
+    let pick: SpeciesId = this.quick.species;
+    const line = el('p.note', {}, PITCH[pick].line), picks: HTMLElement = el('div.picks', {}, ...SPECIES_IDS.map((id) => {
+      const c = el('canvas', { width: 230, height: 200 }); this.scene.portrait(c, id, 0, { heading: 0.75, fill: 0.76, tilt: 0.7 });
+      return el('button.pick', { 'data-id': id, 'aria-pressed': id === pick, onclick: () => { pick = id; setText(line, PITCH[id].line); for (const b of picks.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id)); } }, c, SPECIES[id].name);
+    }));
+    this.page('Expedición', lead, el('div.trip', {}, el('section.panel.opts', {}, el('span.lab', {}, 'Tu colonia'), picks, line, best ? el('p.note', {}, `Tu mejor expedición: ${best} de ${STAGES.length} mapas.`) : null,
+      el('button.btn.go', { onclick: () => { const r = newRun(pick, 1 + Math.floor(Math.random() * 99999)); store.keepRun(r); this.leg(r); } }, 'Partir')), path(null)));
+  }
+  /** Adaptaciones que lleva puestas la expedición. */
+  private worn(r: Run): HTMLElement { return r.perks.length ? el('ul.worn', {}, ...r.perks.map((id) => perkById(r.species, id)!).map((p) => el('li', { title: p.does, 'data-style': p.style }, el('span.medal', { html: icon(p.icon, 17) }), p.name))) : el('p.note', {}, 'Aún sin adaptaciones.'); }
+  private leg(r: Run): void {
+    const s = STAGES[r.stage];
+    this.start(runSetup(r), { mode: 'expedicion', level: r.stage });
+    const g = this.game!; g.setPause(true);
+    const m = this.modal(el('p.latin', {}, `Mapa ${r.stage + 1} de ${STAGES.length}`), el('h2', {}, s.name), el('p', {}, s.text), this.worn(r), el('p.note', {}, s.picks === 1 ? 'Aquí podrás elegir una adaptación más.' : `Aquí podrás elegir ${s.picks} adaptaciones.`), el('button.btn.go', { onclick: () => { m.remove(); g.setPause(false); } }, 'Empezar'));
   }
   tutorial(): void { this.start(TUTORIAL, { mode: 'tutorial' }); }
 
@@ -258,7 +292,7 @@ export class App implements GameHost {
         el('section', {}, picks, el('div.panel.spec', {}, big, info)),
         el('section.panel.opts', {},
           el('div', {}, el('span.lab', {}, 'Rival'), rivals, el('p.note', {}, rivalNote)),
-          el('div', {}, el('span.lab', {}, 'Dificultad'), seg<Difficulty>([[0, 'Fácil'], [1, 'Normal'], [2, 'Difícil']], () => q.diff, (v) => { q.diff = v; }), el('p.note', {}, watch ? 'Vale para todas las colonias.' : 'Cambia lo que la comida le rinde a la rival (70, 100 o 125 %) y lo a menudo que decide.')),
+          el('div', {}, el('span.lab', {}, 'Dificultad'), seg<Difficulty>([[0, 'Fácil'], [1, 'Normal'], [2, 'Difícil']], () => q.diff, (v) => { q.diff = v; }), el('p.note', {}, watch ? 'Vale para todas las colonias.' : 'Cambia lo que la comida le rinde a la rival (70, 95 o 125 %) y lo a menudo que decide.')),
           el('div', {}, el('span.lab', {}, 'Colonias rivales'), seg<number>([[1, 'Una'], [2, 'Dos'], [3, 'Tres']], () => q.foes, (v) => { q.foes = v; }), el('p.note', {}, 'La segunda y la tercera salen de la semilla. También pelean entre ellas.')),
           el('div', {}, el('span.lab', {}, 'Terreno'), seg<Biome>(BIOMES.map((b) => [b, BIOME_NAMES[b]]), () => q.biome, (v) => { q.biome = v; })),
           el('div', {}, el('label', { for: 'semilla' }, 'Semilla del mapa'), el('div.inline', {}, seed, el('button.btn', { 'aria-label': 'Semilla al azar', html: icon('dado'), onclick: () => { q.seed = 1 + Math.floor(Math.random() * 99999); seed.value = String(q.seed); } })), el('p.note', {}, 'La misma semilla da siempre el mismo mapa.')),
@@ -281,49 +315,64 @@ export class App implements GameHost {
     const c = this.scene.cam;
     sound.events(ev, { x: c.x, y: c.y, half: c.w / 2 / c.zoom }, g.watch ? -1 : g.me);
   }
-  private modal(...kids: Node[]): HTMLElement {
+  private modal(...kids: (Node | null)[]): HTMLElement {
     const m = el('div.modal', { role: 'dialog', 'aria-modal': true }, el('div.panel.box', {}, ...kids));
     this.root.append(m);
-    m.querySelector('button')?.focus();
+    m.querySelector('button')?.focus({ preventScroll: true });
     return m;
   }
   onMenu(): void {
     const g = this.game;
     if (!g || g.ended || document.querySelector('.modal')) return;
     const was = g.paused; g.setPause(true); this.autosave();
-    const tut = g.opts.mode === 'tutorial', keep = !tut && !g.watch;
+    const tut = g.opts.mode === 'tutorial', trek = g.opts.mode === 'expedicion', keep = !tut && !g.watch;
     const open = (): void => {
       const m = this.modal(el('h2', {}, 'En pausa'), el('p', {}, keep ? `Llevas ${fmtTime(g.w.time)}. La partida se guarda sola en este navegador.` : `Llevas ${fmtTime(g.w.time)}.`),
         el('button.btn.go', { onclick: () => { m.remove(); if (!was) g.setPause(false); } }, 'Seguir'),
         el('button.btn', { onclick: () => { m.remove(); this.settings(open); } }, 'Ajustes'),
-        el('button.btn', { onclick: () => { m.remove(); this.again(g); } }, 'Reiniciar'),
+        ...(trek ? [] : [el('button.btn', { onclick: () => { m.remove(); this.again(g); } }, 'Reiniciar')]),
         el('button.btn', { onclick: () => { m.remove(); if (tut) { store.progress.tutorial = true; store.keep(); } this.title(); } }, tut ? 'Salir del tutorial' : keep ? 'Guardar y salir' : 'Salir a la portada'));
     };
     open();
   }
   onEnd(win: boolean): void {
     const g = this.game!, w = g.w, { mode, level = 0, chapter } = g.opts;
+    g.adapt?.close();
     if (mode !== 'observar') sound.ui(win ? 'logro' : 'derrota');
-    if (mode === 'rapida' || mode === 'campana') store.drop();
+    if (mode !== 'observar' && mode !== 'tutorial') store.drop();
     if (mode === 'tutorial' && win) store.progress.tutorial = true;
     if (chapter && win) store.progress.done[level] = Math.min(store.progress.done[level] ?? 1e9, Math.round(w.time));
+    // La expedición se anota antes de enseñar nada: cerrar la página no devuelve el mapa perdido.
+    const run = mode === 'expedicion' ? store.run() : null;
+    let over = false, again = false;
+    if (run) {
+      if (win) over = advance(run, g.c.perks, w.time); else if (run.spare > 0) { run.spare--; again = true; } else over = true;
+      store.progress.trek = Math.max(store.progress.trek ?? 0, run.stage);
+      store.keepRun(over ? null : run);
+    }
     store.keep();
     let title = 'Tu reina ha caído', text = 'Sin reina no hay huevos, y sin huevos no hay colonia.';
     if (mode === 'observar') { title = w.winner >= 0 ? `Gana ${w.colonies[w.winner].sp.name}` : 'No queda ninguna'; text = 'La última reina en pie se queda con el territorio.'; }
     else if (mode === 'tutorial' && win) { title = 'Ya sabes lo necesario'; text = 'Rastros, crías y un poco de paciencia. La campaña empieza con esta misma especie.'; }
     else if (chapter) { if (win) { title = chapter.name; text = chapter.done; } else if (g.c.alive) { title = 'Se acabó el tiempo'; text = 'La colonia sigue en pie, pero no llegó al objetivo.'; } }
-    else if (win) { title = 'La selva es tuya'; text = 'Sin reina, la colonia rival se dispersa bajo las hojas.'; }
+    else if (run) {
+      if (win) { title = over ? 'Expedición completa' : `Mapa ${run.stage} superado`; text = over ? `Cinco mapas en ${fmtTime(run.times.reduce((a, b) => a + b, 0))} y ${run.perks.length} adaptaciones.` : `${STAGES.length - run.stage === 1 ? 'Queda un mapa' : `Quedan ${STAGES.length - run.stage} mapas`}. Lo elegido va contigo.`; } else text = again ? 'Puedes repetir este mapa una vez, con lo que traías al llegar.' : `La expedición termina en el mapa ${run.stage + 1} de ${STAGES.length}.`;
+    } else if (win) { title = 'La selva es tuya'; text = w.drowned ? 'El agua entró en el nido rival antes que en el tuyo.' : 'Sin reina, la colonia rival se dispersa bajo las hojas.'; }
     const next = chapter && win && level + 1 < LEVELS.length;
     setTimeout(() => {
       if (this.game !== g) return;
-      const btn = (t: string, f: () => void, go = false): HTMLElement => el(`button.btn${go ? '.go' : ''}` as 'button', { onclick: () => { m.remove(); f(); } }, t);
-      const m = this.modal(el('h2', {}, title), el('p', {}, text), this.stats(w),
+      const btn = (t: string, f: () => void, go = false): HTMLElement => el(`button.btn${go ? '.go' : ''}` as 'button', { onclick: () => { document.querySelector('.modal')?.remove(); f(); } }, t);
+      const short = chapter && !win && g.c.alive ? { why: `Te faltó: ${chapter.goals.filter((q) => q.get(w, g.me) < q.need).map((q) => `${q.text.toLowerCase()}, ${q.get(w, g.me)} de ${q.need}`).join('; ')}.`, tip: chapter.tip } : undefined;
+      if (run) {
+        const m = this.modal(el('h2', {}, title), el('p', {}, text), report(w, g.me, win, false), win ? this.worn(run) : null,
+          over ? btn('Otra expedición', () => this.expedition(), true) : btn(again ? 'Repetir el mapa' : `Ir al mapa ${run.stage + 1}`, () => this.leg(run), true), btn('Salir a la portada', () => this.title()));
+        m.firstElementChild!.classList.add('wide'); return;
+      }
+      const m = this.modal(el('h2', {}, title), el('p', {}, text), mode === 'tutorial' ? null : report(w, g.me, win, g.watch, short),
         ...(next ? [btn('Siguiente capítulo', () => this.chapter(level + 1), true)] : mode === 'tutorial' && win ? [btn('Ir a la campaña', () => this.campaign(), true)] : []),
         btn(chapter && !win ? 'Intentarlo de nuevo' : 'Jugar otra vez', () => this.again(g), !next && !(mode === 'tutorial' && win)),
         btn('Salir a la portada', () => this.title()));
+      m.firstElementChild!.classList.add('wide');
     }, 1600);
-  }
-  stats(w: World): HTMLElement {
-    return el('table.stats', { html: `<tr><th>${fmtTime(w.time)}</th>${w.colonies.map((c) => `<th>${c.human ? 'Tú' : c.sp.name}</th>`).join('')}</tr>` + ([['Nacidas', 'hatched'], ['Bajas causadas', 'kills'], ['Bajas sufridas', 'lost'], ['Comida reunida', 'gathered']] as const).map(([t, k]) => `<tr><td>${t}</td>${w.colonies.map((c) => `<td>${Math.round(c[k])}</td>`).join('')}</tr>`).join('') });
   }
 }

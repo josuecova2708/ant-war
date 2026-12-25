@@ -2,6 +2,7 @@ import { heightAt } from './map.ts';
 import { Rng, clamp, len } from './math.ts';
 import { HARVEST, ST } from './world.ts';
 import type { Colony, World } from './world.ts';
+import { PLACE_ORDER, tell } from './story.ts';
 
 /**
  * Lo que pasa en la selva sin que nadie lo ordene: lugares que se disputan, eventos anunciados y el final de la temporada.
@@ -108,6 +109,7 @@ function hold(w: World, p: Place, dt: number): void {
       const was = p.owner;
       p.owner = top; p.hold = 0; p.by = -1; w.colonies[top].xp += 8;
       w.emitTake(p.x, p.y, top, was);
+      tell(w, 'lugar', top, was, PLACE_ORDER.indexOf(p.kind), 0, 0, String(p.id));
     }
   } else if (p.hold > 0) p.hold = Math.max(0, p.hold - dt / 12);
   const c = w.colonies[p.owner];
@@ -120,6 +122,8 @@ function hold(w: World, p: Place, dt: number): void {
   pay(w, c, v);
 }
 function schedule(w: World): void {
+  // En el tutorial y la portada no hay sobresaltos.
+  if (w.setup.calm) return;
   const o = w.omen, t = w.time;
   if (o) {
     if (!o.on && t >= o.at) { o.on = true; begin(w, o); w.note('event', o.x, o.y, -1); }
