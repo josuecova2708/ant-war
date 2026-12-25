@@ -96,7 +96,7 @@ export function think(w: World, c: Colony): void {
 }
 
 /** Pinta un camino desde un punto hasta el nido, pagando la misma reserva que el jugador. */
-function route(w: World, c: Colony, x: number, y: number, ch: number, min: number): void {
+export function route(w: World, c: Colony, x: number, y: number, ch: number, min: number): void {
   let i = w.cell(x, y);
   if (c.home[i] >= 1e9) {
     let best = 1e9;
@@ -124,7 +124,7 @@ function route(w: World, c: Colony, x: number, y: number, ch: number, min: numbe
   }
 }
 
-function useAbility(w: World, c: Colony, foe: Colony | null, me: { x: number; y: number }): void {
+export function useAbility(w: World, c: Colony, foe: Colony | null, me: { x: number; y: number }): void {
   const go = (x: number, y: number): void => { if (!w.abilityBlock(c, x, y)) w.commands.push({ t: 'ability', col: c.id, x, y }); };
   switch (c.sp.ability.key) {
     case 'jardin':

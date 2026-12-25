@@ -1,0 +1,55 @@
+// ¿Cuánto influye quien juega? Partidas espejo entre un bot con órdenes de jugador y la IA.
+//   node --experimental-strip-types tools/agency.ts [partidas por bot] [dificultad] [límite s] [primera semilla] [bots separados por coma]
+import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { cpus } from 'node:os';
+import { World } from '../src/sim/world.ts';
+import { SPECIES_IDS } from '../src/sim/species.ts';
+import type { SpeciesId } from '../src/sim/species.ts';
+import { BIOMES } from '../src/sim/map.ts';
+import type { Difficulty } from '../src/sim/world.ts';
+import { BOT_IDS, newMem, playBot } from './bots.ts';
+import type { BotId } from './bots.ts';
+
+interface Job { bot: BotId; s: SpeciesId; seed: number; diff: Difficulty; limit: number }
+interface Res { win: boolean; alive: boolean; queen: boolean; time: number; food: number; calm: number }
+
+function play(j: Job): Res {
+  const w = new World({ seed: j.seed, biome: BIOMES[j.seed % 3], colonies: [{ species: j.s, human: true }, { species: j.s, difficulty: j.diff }] });
+  const c = w.colonies[0], o = w.colonies[1], m = newMem();
+  // Tramo más largo sin bajas entre las dos colonias. No cuentan arañas, hambre ni agua.
+  let last = 0, calm = 0, casualties = 0;
+  while (!w.over && w.time < j.limit) {
+    playBot(j.bot, w, c, m);
+    w.step(); w.events.length = 0;
+    const n = c.kills + o.kills;
+    if (n !== casualties) { casualties = n; calm = Math.max(calm, w.time - last); last = w.time; }
+  }
+  calm = Math.max(calm, w.time - last);
+  const win = w.over ? w.winner === 0 : w.score(c) > w.score(o);
+  return { win, alive: c.alive, queen: !o.alive, time: w.time, food: c.gathered, calm };
+}
+
+if (!isMainThread) parentPort!.on('message', (j: Job) => parentPort!.postMessage({ j, r: play(j) }));
+else {
+  const per = +(process.argv[2] ?? 20), diff = +(process.argv[3] ?? 1) as Difficulty, limit = +(process.argv[4] ?? 900), base = +(process.argv[5] ?? 300);
+  const bots = (process.argv[6]?.split(',') ?? BOT_IDS) as BotId[], jobs: Job[] = [];
+  for (const bot of bots) for (let k = 0; k < per; k++) jobs.push({ bot, s: SPECIES_IDS[k % 5], seed: base + Math.floor(k / 5), diff, limit });
+  const total = jobs.length, out: { j: Job; r: Res }[] = [], t0 = Date.now();
+  const med = (a: number[]): number => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
+  const report = (): void => {
+    console.log(`${total} partidas espejo contra IA ${diff}, límite ${limit} s, semillas desde ${base}, ${((Date.now() - t0) / 1000).toFixed(0)} s de cálculo`);
+    console.table(Object.fromEntries(bots.map((b) => {
+      const g = out.filter((q) => q.j.bot === b).map((q) => q.r), n = (f: (r: Res) => boolean): string => { const k = g.filter(f).length; return `${k}/${g.length} (${Math.round((100 * k) / g.length)}%)`; };
+      return [b, { victorias: n((r) => r.win), 'matando a la reina': n((r) => r.win && r.queen), 'viva al final': n((r) => r.alive), 'acaban antes del límite': n((r) => r.time < limit), 'min (mediana)': +(med(g.map((r) => r.time)) / 60).toFixed(1), 'comida (media)': Math.round(g.reduce((s, r) => s + r.food, 0) / g.length), 'tramo sin bajas s': Math.round(med(g.map((r) => r.calm))) }];
+    })));
+    console.log('Victorias por especie:');
+    console.table(Object.fromEntries(bots.map((b) => [b, Object.fromEntries(SPECIES_IDS.map((s) => { const g = out.filter((q) => q.j.bot === b && q.j.s === s); return [s, `${g.filter((q) => q.r.win).length}/${g.length}`]; }))])));
+  };
+  for (let i = 0; i < Math.max(1, Math.min(9, cpus().length - 3)); i++) {
+    const w = new Worker(new URL(import.meta.url), { execArgv: ['--experimental-strip-types', '--no-warnings'] });
+    const next = (): void => { const j = jobs.shift(); if (j) w.postMessage(j); };
+    w.on('error', (e) => { console.error(e); process.exit(1); });
+    w.on('message', (m: { j: Job; r: Res }) => { out.push(m); if (out.length === total) { report(); process.exit(0); } next(); });
+    next();
+  }
+}

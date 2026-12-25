@@ -22,3 +22,37 @@ Una fase se cierra solo si `npm run check` (lint + tipos + tests + build) pasa, 
 - `src/ui`: pantallas y HUD en HTML/CSS; iconos SVG escritos en código.
 - `src/audio`: síntesis con Web Audio.
 - `tools`: torneo de balance, capturas, medición de rendimiento.
+
+---
+
+# Plan de jugabilidad (rama `jugabilidad`)
+
+Problema: el jugador influye poco y hay ratos vacíos. El arte y las animaciones no se rehacen.
+
+| Fase | Contenido | Estado |
+|---|-----------|--------|
+| 0 | `tools/agency.ts`: bots con órdenes de jugador y línea base | cerrada |
+| 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | pendiente |
+| 2 | Niebla, última información vista y exploradoras dirigidas | pendiente |
+| 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | pendiente |
+| 4 | Lugares neutrales, eventos anunciados y final de temporada | pendiente |
+| 5 | Efecto visible de cada acción, resumen final y expedición | pendiente |
+
+Cada fase se cierra con `npm run check`, `tools/agency.ts` y una partida en Chrome en escritorio y en tamaño celular.
+
+## Metas contra la IA normal
+| Meta | Valor |
+|---|---|
+| Bot pasivo | menos del 5 % de victorias |
+| Bot competente | entre 60 y 75 %, la mayoría matando a la reina |
+| Mediana del tramo más largo sin combate, evento ni decisión | menos de 60 s |
+| Partidas que acaban antes de 15 min | más del 85 % |
+| Cada especie en el torneo general | entre 42 y 58 % |
+
+## Medidas por fase
+`tools/agency.ts 20 1 900 300`: 100 partidas espejo, 20 por bot, 900 s, semillas 300 a 303. "Sin bajas" es la mediana del tramo más
+largo sin bajas entre las dos colonias.
+
+| Fase | Pasivo | Recolector | Agresivo | Agresivo a los 200 s | Competente (con reina muerta) | Sin bajas (competente) | Acaban antes de 15 min |
+|---|---|---|---|---|---|---|---|
+| 0 (línea base) | 4/20 | 6/20 | 0/20 | 4/20 | 6/20 (3) | 130 s | 11/20 |
