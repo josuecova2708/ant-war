@@ -56,3 +56,10 @@ Decisiones tomadas sin consultar, con su motivo.
     formato 1 se siguen abriendo: lo que no traían toma su valor inicial.
 30. **Los bots no se afinan.** Aprenden cada orden nueva y sus reglas quedan fijas después. En la fase 1 se corrigió un fallo del competente:
     disolvía su columna ante cualquier aviso aunque ya la tuviera lista.
+31. **La niebla es la misma para la IA.** `src/sim/lore.ts` guarda qué terreno, fuentes, presas y rivales ha visto cada colonia. La IA decide con
+    eso y tiene que mandar exploradoras. El recuento de una rival es el de la última vez que alguien la vio.
+32. **El terreno se intuye bajo la niebla.** Tapar del todo dejaba media pantalla en negro; así se ve la forma del mapa, pero no lo que hay.
+    Portada, observación y partidas del formato 1 van sin niebla.
+33. **Explorar es un punto, no un rastro.** Salen cinco forrajeras, llegan, se abren en abanico y buscan por su cuenta. Solo huyen si una rival
+    casi las toca: si huían al verla nunca llegaban a encontrar el nido.
+34. **Fallo corregido en el guardado:** a mitad de una mudanza de legionarias, el olor del nido se recalculaba desde otra posición.

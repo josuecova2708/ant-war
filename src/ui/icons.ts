@@ -6,6 +6,7 @@ const I: Record<string, string> = {
   mano: '<path class="f" d="M12 3v18M3 12h18"/><path d="M12 3l-2.500 2.800M12 3l2.500 2.800M12 21l-2.500-2.800M12 21l2.500-2.800M3 12l2.800-2.500M3 12l2.800 2.500M21 12l-2.800-2.500M21 12l-2.800 2.500"/>',
   borrar: '<path class="f" d="M4 15.500L13 5l7 5.500-7.500 9H8z"/><path d="M9 10l7 5.500M5 20.500h15"/>',
   reunion: '<path class="f" d="M7 4c5-2 8 2 12 0v8c-4 2-7-2-12 0z"/><path d="M7 3v18M4 21h7"/>',
+  explorar: '<circle class="f" cx="10" cy="10" r="6.500"/><path d="M15 15l5.500 5.500M10 7v6M7 10h6"/>',
   retirada: '<path class="f" d="M12 4L4 11l8 7v-4c4 0 6 1 8 4 0-7-3-10-8-10z"/>',
   alerta: '<path class="f" d="M12 3l9.500 17H2.500z"/><path d="M12 9.500v5M12 17.500h.01" stroke-width="2.400"/>',
   pausa: '<path class="s" d="M7 5h3.400v14H7zM13.600 5H17v14h-3.400z"/>',

@@ -33,7 +33,7 @@ Problema: el jugador influye poco y hay ratos vacíos. El arte y las animaciones
 |---|-----------|--------|
 | 0 | `tools/agency.ts`: bots con órdenes de jugador y línea base | cerrada |
 | 1 | Punto de reunión, asalto, retirada, ataque por varios lados y aviso de ataques | cerrada |
-| 2 | Niebla, última información vista y exploradoras dirigidas | pendiente |
+| 2 | Niebla, última información vista y exploradoras dirigidas | cerrada |
 | 3 | Adaptaciones: 1 de 3 al alcanzar hitos, 8 por especie | pendiente |
 | 4 | Lugares neutrales, eventos anunciados y final de temporada | pendiente |
 | 5 | Efecto visible de cada acción, resumen final y expedición | pendiente |
@@ -57,3 +57,4 @@ largo sin bajas entre las dos colonias.
 |---|---|---|---|---|---|---|---|
 | 0 (línea base) | 4/20 | 6/20 | 0/20 | 4/20 | 6/20 (3) | 130 s | 11/20 |
 | 1 | 3/20 | 7/20 | 1/20 | 3/20 | 13/40 (12) | 121 s | 38/40 |
+| 2 | 8/20 | 8/20 | 0/20 | 3/20 | 7/20 (6) | 77 s | 19/20 |

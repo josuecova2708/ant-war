@@ -1,11 +1,12 @@
 import type { Colony, World } from './world.ts';
 import { dcos, dsin, datan2, len } from './math.ts';
 import { strikeBlock } from './war.ts';
+import { known, visible } from './lore.ts';
 import type { SpeciesId } from './species.ts';
 
 /**
  * IA de colonia. Usa las mismas órdenes que el jugador (mezcla de castas, pintura con reserva limitada y habilidad)
- * y solo conoce las fuentes que sus hormigas ya encontraron. La dificultad cambia ritmo y criterio, no las reglas.
+ * y solo conoce lo que han visto sus hormigas: fuentes, presas, rivales y dónde están. La dificultad cambia ritmo y criterio, no las reglas.
  */
 export interface Brain {
   next: number;
@@ -16,16 +17,18 @@ export interface Brain {
   since: number;
   /** Segundo a partir del cual puede volver a atacar. */
   rest: number;
+  /** Próxima salida de exploradoras y cuántas van. */
+  look: number; looks: number;
   /** Distancias al destino de la mudanza en curso. */
   route: Float32Array | null;
 }
-export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, since: 0, rest: 0, route: null });
+export const newBrain = (): Brain => ({ next: 60, attacking: false, target: -1, sinceAttack: 0, since: 0, rest: 0, look: 40, looks: 0, route: null });
 
-interface Level { every: number; trails: number; edge: number; first: number; ability: number; /** Probabilidad de atacar por dos lados. */ pincer: number; /** Segundos entre asaltos. */ rest: number }
+interface Level { every: number; trails: number; edge: number; first: number; ability: number; /** Probabilidad de atacar por dos lados. */ pincer: number; /** Segundos entre asaltos. */ rest: number; /** Segundos entre salidas de exploradoras. */ scout: number }
 const LEVELS: Level[] = [
-  { every: 9, trails: 1, edge: 1.7, first: 300, ability: 0.35, pincer: 0, rest: 110 },
-  { every: 4.5, trails: 2, edge: 1.15, first: 210, ability: 0.75, pincer: 0.4, rest: 55 },
-  { every: 2, trails: 3, edge: 0.95, first: 150, ability: 1, pincer: 0.8, rest: 30 },
+  { every: 9, trails: 1, edge: 1.7, first: 300, ability: 0.35, pincer: 0, rest: 110, scout: 60 },
+  { every: 4.5, trails: 2, edge: 1.15, first: 210, ability: 0.75, pincer: 0.4, rest: 55, scout: 32 },
+  { every: 2, trails: 3, edge: 0.95, first: 150, ability: 1, pincer: 0.8, rest: 30, scout: 20 },
 ];
 
 /** Mezclas en paz y en guerra, en el orden de castas de cada especie. */
@@ -54,13 +57,14 @@ export function think(w: World, c: Colony): void {
   b.next = w.tick + Math.round(L.every * 20 * w.rng.range(0.85, 1.15));
   const t = w.time, me = c.nests[0];
 
-  // Objetivo militar: la rival más cercana a pie.
+  // Objetivo militar: la rival más cercana a pie entre las que ya encontró.
   let foe: Colony | null = null, fd = 1e9;
-  for (const o of w.colonies) if (o !== c && o.alive) {
-    const d = Math.min(...o.nests.map((p) => c.home[w.cell(p.x, p.y)]));
+  for (const o of w.colonies) if (o !== c && o.alive && c.intel[o.id].nest) {
+    const d = c.home[w.cell(c.intel[o.id].x, c.intel[o.id].y)];
     if (d < fd) { fd = d; foe = o; }
   }
   campaign(w, c, foe, fd, L);
+  explore(w, c, L);
 
   const wantWar = b.attacking || t > L.first * 0.6 || c.alarm > 0 || !!c.threat;
   let mix = MIXES[c.species][wantWar ? 'war' : 'grow'];
@@ -83,13 +87,30 @@ export function think(w: World, c: Colony): void {
 
   if (c.difficulty > 0) {
     // Marca de peligro alrededor de una araña que esté cazando a las suyas.
-    for (const p of w.prey) if (p.kind === 'arana' && p.moving === 2 && c.paint > 60 && c.home[w.cell(p.x, p.y)] < 420) {
+    for (const p of w.prey) if (p.kind === 'arana' && p.moving === 2 && visible(w, c, p.x, p.y) && c.paint > 60 && c.home[w.cell(p.x, p.y)] < 420) {
       w.commands.push({ t: 'paint', col: c.id, ch: 2, x0: p.x - 1.5, y0: p.y, x1: p.x + 1.5, y1: p.y });
     }
   }
   if (c.cd <= 0 && w.rng.chance(L.ability)) useAbility(w, c, foe, me);
 }
 
+/** Fuerza que se le calcula a una rival con lo último que se vio de ella. */
+export function guess(w: World, c: Colony, o: Colony): number {
+  return army(w, o) * Math.min(1.5, c.intel[o.id].pop / Math.max(1, w.popOf(o)));
+}
+/** Exploradoras hacia lo desconocido: primero donde es probable que esté la rival, luego al azar. */
+export function explore(w: World, c: Colony, L: { scout: number }): void {
+  const b = c.brain;
+  if (c.scout || w.open || w.time < b.look || w.popOf(c) < 12) return;
+  const blind = w.colonies.some((o) => o !== c && o.alive && !c.intel[o.id].nest), n = w.map.n, me = c.nests[0];
+  b.look = w.time + L.scout * (blind ? 1 : 3);
+  for (let t = 0; t < 24; t++) {
+    const far = blind && t < 6 && b.looks < 2, x = far ? n - me.x + w.rng.range(-9, 9) : w.rng.range(10, n - 10), y = far ? n - me.y + w.rng.range(-9, 9) : w.rng.range(10, n - 10);
+    if (!w.pass(x, y) || c.home[w.cell(x, y)] >= 1e8 || (known(w, c, x, y) && !(!blind && t > 12))) continue;
+    b.looks++; w.commands.push({ t: 'scout', col: c.id, x, y });
+    return;
+  }
+}
 /** Valor en combate de las que ya esperan en las marcas. */
 export function gathered(w: World, c: Colony): number {
   let s = 0;
@@ -101,7 +122,7 @@ export function gathered(w: World, c: Colony): number {
 }
 /** Punto de reunión fuera del alcance del nido rival, girado `turn` radianes respecto a la línea entre las dos colonias. */
 export function stage(w: World, c: Colony, foe: Colony, turn: number, r = 30): { x: number; y: number } | null {
-  const p = foe.nests[0], me = c.nests[0], a0 = datan2(me.y - p.y, me.x - p.x) + turn;
+  const k = c.intel[foe.id], p = k.nest ? k : foe.nests[0], me = c.nests[0], a0 = datan2(me.y - p.y, me.x - p.x) + turn;
   for (let q = 0; q < 14; q++) {
     const a = a0 + (q % 2 ? 1 : -1) * ((q + 1) >> 1) * 0.16, d = r + (q % 3) * 2.5, x = p.x + dcos(a) * d, y = p.y + dsin(a) * d;
     if (w.pass(x, y) && w.pass(x + 1.5, y) && w.pass(x, y + 1.5) && c.home[w.cell(x, y)] < 1e8) return { x, y };
@@ -130,7 +151,7 @@ function campaign(w: World, c: Colony, foe: Colony | null, fd: number, L: Level)
   }
   if (home && !b.since) clear();
   if (!foe || fd >= 1e8 || c.emig) { if (b.since) { clear(); b.attacking = false; } return; }
-  const def = army(w, foe) + 26;
+  const def = guess(w, c, foe) + 26;
   if (!b.since) {
     if (t < L.first || t < b.rest || c.food < 12 || army(w, c) < def * L.edge * 0.75) return;
     const two = w.rng.chance(L.pincer), p = stage(w, c, foe, two ? -0.85 : 0), q = two ? stage(w, c, foe, 0.85) : null;
@@ -214,17 +235,22 @@ export function useAbility(w: World, c: Colony, foe: Colony | null, me: { x: num
       break;
     }
     case 'balsa': {
-      for (const s of w.sources) if (s.max > 0 && s.amount > 50 && c.sp.diet[s.kind] > 0 && c.home[w.cell(s.x, s.y)] >= 1e9 && len(s.x - me.x, s.y - me.y) < 70) { go(s.x + 0.2, s.y + 0.2); return; }
+      for (const s of w.sources) if (s.max > 0 && s.amount > 50 && c.sp.diet[s.kind] > 0 && c.home[w.cell(s.x, s.y)] >= 1e9 && len(s.x - me.x, s.y - me.y) < 70 && ashore(w, c, s.x, s.y)) { go(s.x + 0.2, s.y + 0.2); return; }
       if (foe && c.brain.attacking && c.home[w.cell(foe.nests[0].x, foe.nests[0].y)] >= 1e9) go(foe.nests[0].x + 3, foe.nests[0].y);
       break;
     }
   }
 }
 
+/** Hay terreno explorado cerca de ese punto: desde la orilla se huele la otra. */
+function ashore(w: World, c: Colony, x: number, y: number): boolean {
+  for (let k = 0; k < 16; k++) if (known(w, c, x + dcos(k * 0.785) * (k > 7 ? 16 : 8), y + dsin(k * 0.785) * (k > 7 ? 16 : 8))) return true;
+  return false;
+}
 function value(w: World, c: Colony, x: number, y: number, foe: Colony | null): number {
   let v = 0;
-  for (const s of w.sources) if (s.max > 0) { const d = len(s.x - x, s.y - y); if (d < 32) v += (s.amount * c.sp.diet[s.kind] * (1 - d / 32)) / 3; }
-  for (const p of w.prey) { const d = len(p.x - x, p.y - y); if (d < 32) v += p.kind === 'arana' ? -8 : 14 * (1 - d / 32); }
+  for (const s of w.sources) if (s.max > 0 && (s.seen >> c.id) & 1) { const d = len(s.x - x, s.y - y); if (d < 32) v += (s.amount * c.sp.diet[s.kind] * (1 - d / 32)) / 3; }
+  for (const p of w.prey) if (known(w, c, p.x, p.y)) { const d = len(p.x - x, p.y - y); if (d < 32) v += p.kind === 'arana' ? -8 : 14 * (1 - d / 32); }
   if (foe && c.brain.attacking) v += Math.max(0, 60 - len(foe.nests[0].x - x, foe.nests[0].y - y)) * 0.8;
   return v;
 }

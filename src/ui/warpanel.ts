@@ -19,6 +19,7 @@ export class WarPanel {
   private alertText = el('span');
   private pin = el('div.pin.foe', {}, el('i'), el('span'));
   private tags: HTMLElement[] = [];
+  private eye = el('div.tag.flag.eye', { hidden: true });
 
   constructor(g: Game) {
     this.g = g;
@@ -28,13 +29,13 @@ export class WarPanel {
     this.alert = el('button.panel.alert', { hidden: true, 'aria-live': 'assertive', onclick: () => this.look(), title: 'Ver la columna' }, el('span', { html: icon('alerta', 24) }), this.alertText);
     this.pin.hidden = true;
     this.tags = [0, 1].map(() => el('div.tag.flag', { hidden: true }));
-    g.hud.prepend(...this.tags, this.pin); g.hud.append(this.box, this.alert);
+    g.hud.prepend(...this.tags, this.eye, this.pin); g.hud.append(this.box, this.alert);
   }
   /** Colonia a la que iría el asalto: la más cercana a la primera marca. */
   foe(): number {
     const w = this.g.w, f = this.g.c.flags[0] ?? this.g.c.nests[0];
     let best = -1, bd = 1e9;
-    for (const o of w.colonies) if (o.id !== this.g.me && o.alive) { const d = Math.hypot(o.nests[0].x - f.x, o.nests[0].y - f.y); if (d < bd) { bd = d; best = o.id; } }
+    for (const o of w.colonies) if (o.id !== this.g.me && o.alive && this.g.c.intel[o.id].nest) { const d = Math.hypot(o.nests[0].x - f.x, o.nests[0].y - f.y); if (d < bd) { bd = d; best = o.id; } }
     return best;
   }
   /** Un toque con la herramienta de ataque: pone, mueve o quita una marca. */
@@ -48,7 +49,7 @@ export class WarPanel {
     if (k === 1 && F.length === 1) g.toastOnce('marca2', 'Dos marcas: ataca por dos lados y dividirás a las defensoras', '', 90);
   }
   launch(): void {
-    const g = this.g, foe = this.foe(), why = strikeBlock(g.w, g.c, foe);
+    const g = this.g, foe = this.foe(), why = foe < 0 ? 'Aún no habéis encontrado su nido' : strikeBlock(g.w, g.c, foe);
     if (why) { g.toast(why, 'bad'); return; }
     g.send({ t: 'assault', col: g.me, foe }); sound.ui('logro');
   }
@@ -85,6 +86,13 @@ export class WarPanel {
       const t = `${f.n}/${f.called}`;
       if (e.dataset.t !== t) { e.dataset.t = t; e.innerHTML = `${icon('reunion', 15)}<b>${f.n}</b><span>/${f.called}</span>`; }
     });
+    const e = g.c.scout;
+    this.eye.hidden = !e || !out;
+    if (e) {
+      const [x, y] = cam.toScreen(e.x, e.y, heightAt(w.map, e.x, e.y) + 0.4), t = `${e.n}`;
+      this.eye.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`;
+      if (this.eye.dataset.t !== t) { this.eye.dataset.t = t; this.eye.innerHTML = `${icon('explorar', 15)}<b>${e.n}</b><span>en camino</span>`; }
+    }
     const t = g.c.threat;
     this.pin.hidden = !t || !out;
     if (!t || !out) return;

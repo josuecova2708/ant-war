@@ -23,7 +23,8 @@ const STEPS: Step[] = [
   { key: 'nido', text: 'Mira el nido por dentro.', target: '.top [data-nest]', done: (g) => g.view === 'nido' },
   { key: 'volver', text: 'Aquí están la reina, la cría y el hongo que alimenta a todas. Si la reina muere, se acaba la partida. Vuelve arriba.', target: '.top [data-nest]', done: (g) => g.view === 'fuera' },
   { key: 'peligro', text: 'Hay sitios que conviene evitar. Elige Peligro y pinta sobre la marca: tus obreras darán un rodeo.', target: '[data-tool=peligro]', mark: spot, label: 'Aquí', done: (g) => ph(g, 2, ...spot(g)) > 1.5 },
-  { key: 'reunir', text: 'Al otro lado hay una colonia recién fundada. De una en una morirían en su puerta: elige Ataque y toca la marca para reunirlas.', target: '[data-tool=ataque]', mark: camp, label: 'Reunión', done: (g) => g.c.flags.length > 0 },
+  { key: 'explorar', text: 'Solo ves lo que tus hormigas han visto. Elige Explorar y toca la marca: unas pocas irán a mirar.', note: 'Espera a que encuentren el nido rival.', target: '[data-tool=explorar]', mark: foe, label: 'Sin explorar', done: (g) => g.c.intel[1 - g.me].nest },
+  { key: 'reunir', text: 'La rival acaba de fundar su colonia. De una en una morirían en su puerta: elige Ataque y toca la marca para reunirlas.', target: '[data-tool=ataque]', mark: camp, label: 'Reunión', done: (g) => g.c.flags.length > 0 },
   { key: 'asaltar', text: 'Salen en cuadrillas y esperan allí. Cuando estén casi todas, pulsa Asaltar.', note: 'Puedes acelerar con x2 y x4.', target: '.btn.war', done: (g) => !!g.c.strike || g.w.over },
   { key: 'reina', text: 'Van juntas y al mismo paso. Si la columna se deshace, retírala, reúne más y vuelve hasta que caiga su reina.', mark: foe, label: 'Colonia rival', done: (g) => g.w.over },
 ];

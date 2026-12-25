@@ -10,14 +10,14 @@ const play = (mobile) => async (p, shot) => {
   const mark = () => p.evaluate(() => { const g = hj.game, k = g.guide.where(g); return k; });
   await p.evaluate(() => hj.tutorial()); await p.waitForTimeout(700);
   const seen = [];
-  for (let t = 0; t < 60; t++) {
+  for (let t = 0; t < 100; t++) {
     const i = await step(), key = await p.evaluate(() => hj.game?.guide?.key() ?? '');
     if (seen.at(-1) !== key) { seen.push(key); await shot(`tut-${String(i).padStart(2, '0')}${tag}`); }
     if (await p.evaluate(() => hj.game.w.over)) break;
     const n = await p.evaluate(() => hj.game.c.nests[0]), W = p.viewportSize();
     if (key === 'mirar') { await drag([W.width * 0.5, W.height * 0.5], [W.width * 0.5 - 130, W.height * 0.5 - 90]); await p.evaluate(() => { hj.scene.cam.tz *= 1.3; }); }
     else if (key === 'comida' || key === 'peligro' || key === 'explorar') {
-      const m = await mark(); await look((m[0] + n.x) / 2, (m[1] + n.y) / 2, mobile ? 11 : 16);
+      const m = await mark(); if (key === 'comida') await look((m[0] + n.x) / 2, (m[1] + n.y) / 2, mobile ? 11 : 16); else await look(m[0], m[1]);
       await p.click(`[data-tool=${key}]`);
       if (key === 'explorar') await tap(...await at(m[0], m[1])); else await drag(key === 'comida' ? await at(n.x, n.y) : await at(m[0] - 1.5, m[1]), await at(key === 'comida' ? m[0] : m[0] + 1.5, m[1]));
       if (key !== 'peligro') await run(4);
@@ -25,7 +25,7 @@ const play = (mobile) => async (p, shot) => {
     else if (key === 'nido' || key === 'volver') { if (mobile && await p.locator('.castes.open').count()) await p.click('.top .only-m'); await p.click('.top [data-nest]'); }
     else if (key === 'reunir') { const m = await mark(); await look(m[0], m[1]); await p.click('[data-tool=ataque]'); await tap(...await at(m[0], m[1])); }
     else if (key === 'elegir') { await p.waitForTimeout(400); if (await p.locator('.card').count()) await p.locator('.card').first().click(); }
-    else if (key === 'asaltar') { await run(6); if (await p.evaluate(() => hj.game.c.flags.reduce((a, f) => a + (f.n >= f.called * 0.8 && f.n >= 8 ? 1 : 0), 0))) await p.click('.btn.war'); }
+    else if (key === 'asaltar') { await run(6); if (await p.evaluate(() => hj.game.c.flags.reduce((a, f) => a + (f.n >= f.called * 0.65 && f.n >= 8 ? 1 : 0), 0))) await p.click('.btn.war'); }
     else if (key === 'reina') { await run(5); if (await p.locator('.btn.war:visible').count() && await p.evaluate(() => hj.game.c.flags.some((f) => f.n > 9))) await p.click('.btn.war'); }
     else await run(5);
     await p.waitForTimeout(500);

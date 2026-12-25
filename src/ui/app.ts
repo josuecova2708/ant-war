@@ -85,7 +85,7 @@ export class App implements GameHost {
   /** La portada es el propio juego: una colonia cortando hojas, vista de cerca. */
   private startDemo(): void {
     if (!this.demo) {
-      this.demo = new World({ seed: 21, biome: 'selva', colonies: [{ species: 'atta', difficulty: 2 }, { species: 'atta', difficulty: 0 }], calm: true, spiders: 0 });
+      this.demo = new World({ seed: 21, biome: 'selva', colonies: [{ species: 'atta', difficulty: 2 }, { species: 'atta', difficulty: 0 }], calm: true, spiders: 0, fog: false });
       for (let i = 0; i < 20 * 50; i++) this.demo.step();
       this.demo.events.length = 0;
     }
@@ -201,7 +201,7 @@ export class App implements GameHost {
     const body = [slider('v-musica', 'Música', () => S.music, (v) => { S.music = v; }), slider('v-efectos', 'Efectos y ambiente', () => S.fx, (v) => { S.fx = v; }), el('div', {}, el('span.lab', {}, 'Calidad gráfica'), q, el('p.note', {}, 'En automático, la resolución baja sola si el equipo no llega a 60 imágenes por segundo.'))];
     if (back) { const m = this.modal(el('h2', {}, 'Ajustes'), ...body, el('button.btn.go', { onclick: () => { m.remove(); back(); } }, 'Volver')); return; }
     this.page('Ajustes', el('div.halves', {}, el('section.panel.opts', {}, ...body, el('div', {}, el('span.lab', {}, 'Datos en este navegador'), wipe)),
-      el('section.panel.opts', {}, el('h2', {}, 'Controles'), el('table.keys', { html: [['Mover la vista', 'Arrastrar, WASD o flechas'], ['Acercar', 'Rueda o pellizco'], ['Mover, Comida, Ataque, Peligro, Borrar', '1 a 5'], ['Habilidad de la especie', 'Q'], ['Ver el nido', 'N'], ['Pausa', 'Espacio'], ['Velocidad', '+ y -'], ['Mover la vista mientras pintas', 'Botón derecho o dos dedos'], ['Menú', 'Esc']].map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('') }))));
+      el('section.panel.opts', {}, el('h2', {}, 'Controles'), el('table.keys', { html: [['Mover la vista', 'Arrastrar, WASD o flechas'], ['Acercar', 'Rueda o pellizco'], ['Mover, Comida, Ataque, Peligro, Explorar, Borrar', '1 a 6'], ['Reunir guerreras', 'Ataque y tocar el suelo'], ['Asaltar, retirarse', 'E y R'], ['Habilidad de la especie', 'Q'], ['Ver el nido', 'N'], ['Pausa', 'Espacio'], ['Velocidad', '+ y -'], ['Mover la vista mientras pintas', 'Botón derecho o dos dedos'], ['Menú', 'Esc']].map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('') }))));
   }
 
   // ---------- Enciclopedia ----------

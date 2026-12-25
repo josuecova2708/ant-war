@@ -1,6 +1,7 @@
 import { World, CH, DT, PAINT_MAX, ST } from '../sim/world.ts';
 import type { Command, GameEvent, WorldSetup } from '../sim/world.ts';
 import { heightAt } from '../sim/map.ts';
+import { known, visible } from '../sim/lore.ts';
 import { clamp } from '../sim/math.ts';
 import { COLONY_COLORS } from '../render/scene.ts';
 import type { Scene } from '../render/scene.ts';
@@ -15,9 +16,9 @@ import { Guide } from './tutorial.ts';
 import { WarPanel } from './warpanel.ts';
 import { sound } from '../audio/audio.ts';
 
-export type Tool = 'mano' | 'comida' | 'ataque' | 'peligro' | 'borrar' | 'habilidad';
+export type Tool = 'mano' | 'comida' | 'ataque' | 'peligro' | 'explorar' | 'borrar' | 'habilidad';
 const CHANNEL: Partial<Record<Tool, number>> = { comida: CH.FOOD, ataque: CH.ATTACK, peligro: CH.DANGER };
-const TOOL_COLOR: Record<Tool, string> = { mano: '#f1ead8', comida: '#c8e04a', ataque: '#ff6a4c', peligro: '#b08aff', borrar: '#f1ead8', habilidad: '#f0a93b' };
+const TOOL_COLOR: Record<Tool, string> = { mano: '#f1ead8', comida: '#c8e04a', ataque: '#ff6a4c', peligro: '#b08aff', explorar: '#7fdcc4', borrar: '#f1ead8', habilidad: '#f0a93b' };
 
 export interface GameHost {
   scene: Scene;
@@ -117,7 +118,7 @@ export class Game {
     if (this.keys.has('w') || this.keys.has('arrowup')) cam.ty -= k;
     if (this.keys.has('s') || this.keys.has('arrowdown')) cam.ty += k;
     if (w.events.length) {
-      const ev = w.events.slice(); w.events.length = 0;
+      const ev = w.events.filter((e) => this.watch || e.col === this.me || e.k === 'thunder' || e.k === 'queen' || visible(w, this.c, e.x, e.y)); w.events.length = 0;
       s.consume(ev); this.alerts(ev); this.host.onEvents(ev, this);
     }
     this.draw(this.acc / DT, dt);
@@ -140,9 +141,9 @@ export class Game {
   }
   protected draw(alpha: number, dt: number): void {
     if (this.view === 'nido') { this.host.nest.render(this.w, dt); return; }
-    const b = this.brush, r = this.tool === 'peligro' ? 2.6 : this.tool === 'borrar' ? 3.2 : this.tool === 'habilidad' ? 3 : 1.7;
+    const b = this.brush, r = this.tool === 'peligro' ? 2.6 : this.tool === 'borrar' ? 3.2 : this.tool === 'habilidad' || this.tool === 'explorar' ? 3 : 1.7;
     this.host.scene.render(this.w, this.paused || this.ended ? 1 : alpha, dt, {
-      colony: this.me, watch: this.watch, pheromones: this.phGlow,
+      colony: this.me, watch: this.watch, pheromones: this.phGlow, fog: true,
       brush: b && this.tool !== 'mano' ? { x: b.x, y: b.y, r, c: hex(TOOL_COLOR[this.tool]) } : null,
     });
   }
@@ -163,7 +164,7 @@ export class Game {
       const [x, y] = at(e.clientX, e.clientY);
       this.brush = { x, y };
       if (this.tool === 'mano' || this.watch || e.button > 0) mode = 'pan';
-      else if (this.tool === 'habilidad') { mode = ''; this.useAbility(x, y); } else { mode = 'paint'; wl = { x, y }; if (this.tool !== 'ataque') this.stroke(x, y, x, y); }
+      else if (this.tool === 'habilidad') { mode = ''; this.useAbility(x, y); } else if (this.tool === 'explorar') { mode = ''; this.sendScouts(x, y); } else { mode = 'paint'; wl = { x, y }; if (this.tool !== 'ataque') this.stroke(x, y, x, y); }
     });
     on<PointerEvent>(cv, 'pointermove', (e) => {
       const p = pts.get(e.pointerId), cam = this.cam;
@@ -199,8 +200,8 @@ export class Game {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === ' ') { e.preventDefault(); if (!e.repeat) this.setPause(!this.paused); }
-      const tools: Tool[] = ['mano', 'comida', 'ataque', 'peligro', 'borrar'];
-      if (!this.watch && k >= '1' && k <= '5') this.setTool(tools[+k - 1]);
+      const tools: Tool[] = ['mano', 'comida', 'ataque', 'peligro', 'explorar', 'borrar'];
+      if (!this.watch && k >= '1' && k <= '6') this.setTool(tools[+k - 1]);
       if (!this.watch && k === 'q') this.pressAbility();
       if (!this.watch && k === 'e') this.war?.launch();
       if (!this.watch && k === 'r') this.war?.retreat();
@@ -211,6 +212,11 @@ export class Game {
     });
     on<KeyboardEvent>(window, 'keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     on<Event>(window, 'blur', () => this.keys.clear());
+  }
+  private sendScouts(x: number, y: number): void {
+    if (!this.w.pass(x, y) || this.c.home[this.w.cell(x, y)] >= 1e9) { this.toast('Ahí no pueden llegar', 'bad'); return; }
+    this.send({ t: 'scout', col: this.me, x, y }); sound.ui('aviso');
+    this.toastOnce('explora', 'Unas pocas saldrán hacia allí y buscarán por su cuenta', '', 90);
   }
   private stroke(x0: number, y0: number, x1: number, y1: number): void {
     if (this.tool === 'borrar') { this.send({ t: 'erase', col: this.me, x: x1, y: y1 }); return; }
@@ -224,18 +230,19 @@ export class Game {
   private tap(x: number, y: number): void {
     const w = this.w;
     if (this.view === 'nido') return;
+    if (!known(w, this.c, x, y)) { this.toast('Nadie ha llegado hasta ahí. Usa Explorar.'); return; }
     for (const s of w.sources) if (s.max > 0 && Math.hypot(s.x - x, s.y - y) < 2.2) {
       const n = { fruta: 'Fruta caída', nectar: 'Néctar', follaje: 'Follaje', carne: 'Presa abatida' }[s.kind], d = this.c.sp.diet[s.kind];
       this.toast(`${n}: quedan ${Math.ceil(s.amount)}. ${d === 0 ? 'Tu especie no la aprovecha.' : `Rinde x${d} a tu colonia.`}`);
       return;
     }
-    for (const p of w.prey) if (Math.hypot(p.x - x, p.y - y) < 2.4) { this.toast({ oruga: 'Oruga: lenta y sin defensas', escarabajo: 'Escarabajo: blindado, muerde', saltamontes: 'Saltamontes: huye a saltos', arana: 'Araña: caza hormigas, evítala o ataca en grupo' }[p.kind]); return; }
+    for (const p of w.prey) if (Math.hypot(p.x - x, p.y - y) < 2.4 && visible(w, this.c, p.x, p.y)) { this.toast({ oruga: 'Oruga: lenta y sin defensas', escarabajo: 'Escarabajo: blindado, muerde', saltamontes: 'Saltamontes: huye a saltos', arana: 'Araña: caza hormigas, evítala o ataca en grupo' }[p.kind]); return; }
   }
   setTool(t: Tool): void {
     this.tool = t;
     for (const b of this.hud.querySelectorAll<HTMLElement>('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
     const hint = this.refs.hint;
-    if (hint) { hint.hidden = t !== 'habilidad' && t !== 'ataque'; setText(hint, t === 'ataque' ? 'Toca el suelo para reunir a las guerreras. Arrastra para pintar un rastro.' : this.c.sp.ability.help); }
+    if (hint) { hint.hidden = t !== 'habilidad' && t !== 'ataque' && t !== 'explorar'; setText(hint, t === 'explorar' ? 'Toca un lugar y unas pocas irán a ver qué hay.' : t === 'ataque' ? 'Toca el suelo para reunir a las guerreras. Arrastra para pintar un rastro.' : this.c.sp.ability.help); }
   }
   pressAbility(): void {
     const a = this.c.sp.ability;
@@ -272,8 +279,9 @@ export class Game {
     this.lastAlert[key] = n; this.toast(t, k);
   }
   private alerts(ev: GameEvent[]): void {
-    const names = this.w.colonies.map((c, i) => (i === this.me && !this.watch ? 'tu colonia' : c.sp.name));
+    const w0 = this.w, names = this.w.colonies.map((c, i) => (i === this.me && !this.watch ? 'tu colonia' : c.sp.name));
     for (const e of ev) {
+      if (e.k === 'found' && e.col === this.me && !this.watch) { const o = w0.colonies.find((q) => q.id !== this.me && Math.hypot(q.nests[0].x - e.x, q.nests[0].y - e.y) < 2); this.toast(`Encontraron el nido de ${o?.sp.name ?? 'una rival'}`, 'good', 4); sound.ui('aviso'); }
       if (e.k === 'invade') { if (e.col === this.me && !this.watch) this.toastOnce('inv', '¡Invaden tu nido!', 'bad', 12); else this.toastOnce(`inv${e.col}`, `Asalto al nido de ${names[e.col]}`, 'good', 20); }
       if (e.col === this.me && !this.watch) {
         if (e.k === 'warn') sound.ui('mal');
@@ -340,7 +348,7 @@ export class Game {
       const a = c.sp.ability;
       H.append(el('div.panel.tools', { role: 'toolbar', 'aria-label': 'Herramientas' },
         el('div.reserve', { title: 'Reserva de feromona' }, el('div.bar', { style: '--c:var(--ink)' }, (r.paint = el('i')))),
-        tool('mano', 'mano', 'Mover', 1), tool('comida', 'comida', 'Comida', 2), tool('ataque', 'ataque', 'Ataque', 3), tool('peligro', 'peligro', 'Peligro', 4), tool('borrar', 'borrar', 'Borrar', 5),
+        tool('mano', 'mano', 'Mover', 1), tool('comida', 'comida', 'Comida', 2), tool('ataque', 'ataque', 'Ataque', 3), tool('peligro', 'peligro', 'Peligro', 4), tool('explorar', 'explorar', 'Explorar', 5), tool('borrar', 'borrar', 'Borrar', 6),
         (r.ability = el('button.tool.ability', { 'data-tool': a.target ? 'habilidad' : '', 'aria-pressed': false, title: `${a.help} (Q)`, onclick: () => this.pressAbility(), html: `${icon(a.key)}<span>${a.name}</span><small></small><div class="cd"></div>` }))));
       r.hint = H.appendChild(el('div.panel.hint', { hidden: true }));
       this.war = new WarPanel(this);
@@ -382,7 +390,12 @@ export class Game {
     r.clock.title = `Tiempo de partida ${fmtTime(w.time)}`;
     const others = w.colonies.filter((_, i) => this.watch || i !== this.me);
     if (r.rivals.children.length !== others.length) r.rivals.replaceChildren(...others.map((o) => el('div.rival', { style: `--c:${COLONY_COLORS[o.id]}`, title: `${o.sp.name}: hormigas` }, el('i'), el('b'))));
-    others.forEach((o, i) => { const e = r.rivals.children[i]; e.classList.toggle('dead', !o.alive); setText(e.querySelector('b')!, String(w.popOf(o))); });
+    others.forEach((o, i) => { const e = r.rivals.children[i]; e.classList.toggle('dead', !o.alive); 
+      // Solo lo que se ha visto: el recuento envejece hasta que alguien vuelve a mirar.
+      const k = c.intel[o.id], old = w.time - k.t, blind = !this.watch && !w.open;
+      setText(e.querySelector('b')!, !o.alive ? '0' : !blind ? String(w.popOf(o)) : k.t < 0 ? '?' : old < 2 ? String(k.pop) : `~${k.pop}`);
+      (e as HTMLElement).title = !blind ? `${o.sp.name}: hormigas` : k.t < 0 ? 'Rival sin localizar' : `${o.sp.name}: ${k.pop} vistas hace ${fmtTime(Math.max(0, old))}${k.nest ? '' : ', nido sin localizar'}`;
+      e.classList.toggle('old', blind && (k.t < 0 || old > 30)); });
     this.drawMini();
     if (this.watch) {
       const rows = w.colonies.map((o) => `<div style="--c:${COLONY_COLORS[o.id]};margin-bottom:8px;opacity:${o.alive ? 1 : 0.45}"><div class="row"><i style="width:12px;height:12px;border-radius:6px 1px 6px 1px;background:var(--c)"></i><b>${o.sp.name}</b><span class="end">${o.alive ? `${w.popOf(o)} hormigas` : 'caída'}</span></div><div class="row"><span>Comida ${Math.floor(o.food)}</span><span class="end">Crías ${o.brood.length} · Bajas ${o.lost}</span></div><div class="bar"><i style="transform:scaleX(${clamp(o.queenHp / o.sp.queenHp, 0, 1)})"></i></div></div>`).join('');
@@ -432,7 +445,7 @@ export class Game {
       const c = w.colonies[t.col], p = c.nests[t.nest];
       if (!p) continue;
       const [x, y] = cam.toScreen(p.x, p.y, heightAt(w.map, p.x, p.y) + (c.species === 'oecophylla' ? 3.4 : 1.6));
-      const vis = x > -60 && y > -20 && x < cam.w + 60 && y < cam.h + 40 && this.showTags;
+      const vis = x > -60 && y > -20 && x < cam.w + 60 && y < cam.h + 40 && this.showTags && (this.watch || c.id === this.me || (c.species === 'eciton' ? visible(w, this.c, p.x, p.y) : known(w, this.c, p.x, p.y) && (t.nest > 0 || w.open || this.c.intel[c.id].nest)));
       t.e.style.display = vis ? '' : 'none';
       if (vis) t.e.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`;
       if (t.bar) { const q = c.queenHp / c.sp.queenHp; t.bar.style.transform = `scaleX(${q})`; t.bar.parentElement!.style.display = q < 0.995 ? '' : 'none'; }
@@ -441,6 +454,12 @@ export class Game {
   }
   showTags = true;
 
+  private fogMap: HTMLCanvasElement | null = null;
+  private miniFog(g: CanvasRenderingContext2D, S: number): void {
+    const F = this.c.fog, n = Math.round(Math.sqrt(F.length)), b = this.fogMap ??= el('canvas', { width: n, height: n }), q = b.getContext('2d')!, im = q.createImageData(n, n), now = this.w.time + 1;
+    for (let i = 0; i < F.length; i++) { im.data[i * 4] = 12; im.data[i * 4 + 1] = 20; im.data[i * 4 + 2] = 17; im.data[i * 4 + 3] = F[i] === 0 ? 232 : now - F[i] < 3 ? 0 : 80; }
+    q.putImageData(im, 0, 0); g.drawImage(b, 0, 0, S, S);
+  }
   private drawMini(): void {
     const g = this.mini.getContext('2d')!, w = this.w, n = w.map.n, S = 158, k = S / n;
     if (!this.miniBase || this.miniBase.dataset.w !== w.wetAt.toFixed(1)) {
@@ -450,12 +469,14 @@ export class Game {
       bg.putImageData(im, 0, 0);
     }
     g.imageSmoothingEnabled = true; g.drawImage(this.miniBase, 0, 0, S, S);
+    if (!this.watch && !w.open) this.miniFog(g, S);
     const [f, a, d] = this.c.ph;
     for (let y = 1; y < n; y += 2) for (let x = 1; x < n; x += 2) { const i = y * n + x; const c = a[i] > 2 ? '#ff6a4c' : d[i] > 2 ? '#b08aff' : f[i] > 2 ? '#c8e04a' : ''; if (c) { g.fillStyle = c; g.globalAlpha = 0.65; g.fillRect(x * k - 1, y * k - 1, 2.4, 2.4); } }
     g.globalAlpha = 1;
-    for (const s of w.sources) if (s.max > 0 && this.c.sp.diet[s.kind] > 0) { g.fillStyle = '#f1ead8'; g.beginPath(); g.arc(s.x * k, s.y * k, 1.7, 0, 7); g.fill(); }
-    for (let i = 0; i < w.hi; i++) if (w.outside(i)) { g.fillStyle = COLONY_COLORS[w.col[i]]; g.fillRect(w.x[i] * k - 0.7, w.y[i] * k - 0.7, 1.6, 1.6); }
-    for (const c of w.colonies) if (c.alive) for (const p of c.nests) { g.fillStyle = COLONY_COLORS[c.id]; g.strokeStyle = '#0c1410'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * k, p.y * k, 4.4, 0, 7); g.fill(); g.stroke(); }
+    for (const s of w.sources) if (s.max > 0 && this.c.sp.diet[s.kind] > 0 && (this.watch || w.open || (s.seen >> this.me) & 1)) { g.fillStyle = '#f1ead8'; g.beginPath(); g.arc(s.x * k, s.y * k, 1.7, 0, 7); g.fill(); }
+    for (let i = 0; i < w.hi; i++) if (w.outside(i) && (this.watch || w.col[i] === this.me || visible(w, this.c, w.x[i], w.y[i]))) { g.fillStyle = COLONY_COLORS[w.col[i]]; g.fillRect(w.x[i] * k - 0.7, w.y[i] * k - 0.7, 1.6, 1.6); }
+    const all = this.watch || w.open;
+    for (const c of w.colonies) if (c.alive && (all || c.id === this.me || this.c.intel[c.id].nest)) for (const q of c.nests) { const k0 = this.c.intel[c.id], p = all || c.id === this.me || q !== c.nests[0] ? q : k0; if (!all && c.id !== this.me && q !== c.nests[0] && !known(w, this.c, q.x, q.y)) continue; g.fillStyle = COLONY_COLORS[c.id]; g.strokeStyle = '#0c1410'; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x * k, p.y * k, 4.4, 0, 7); g.fill(); g.stroke(); }
     const cam = this.host.scene.cam, hw = cam.w / 2 / cam.zoom, hh = cam.h / 2 / cam.zoom / Math.cos(cam.tilt);
     g.strokeStyle = '#f1ead8'; g.lineWidth = 1.2; g.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);
   }

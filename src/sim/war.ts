@@ -14,8 +14,9 @@ export interface Strike {
 }
 export interface Threat { foe: number; x: number; y: number; n: number; /** Segundos hasta el nido, o -1 si aún se está reuniendo. */ eta: number; t: number }
 
-/** Orden que sigue cada hormiga. 1 y 2: acudir a esa marca. 3 y 4: asaltar desde ella. */
-export const ORD = { FREE: 0, FLAG: 1, STRIKE: 3 } as const;
+/** Orden que sigue cada hormiga. 1 y 2: acudir a esa marca. 3 y 4: asaltar desde ella. 5: explorar. */
+export const raiding = (o: number): boolean => o === 3 || o === 4;
+export const ORD = { FREE: 0, FLAG: 1, STRIKE: 3, SCOUT: 5 } as const;
 /** Parte de las forrajeras que acude además de las soldado. */
 export const LEVY: Record<string, number> = { atta: 0.12, eciton: 0.55, solenopsis: 0.35, paraponera: 0.4, oecophylla: 0.35 };
 /** Mínimo para salir: menos no es un grupo. */
@@ -44,6 +45,7 @@ export function dropFlag(w: World, c: Colony, k: number): void {
 export function strikeBlock(w: World, c: Colony, foe: number): string {
   const o = w.colonies[foe];
   if (!o?.alive) return 'No hay a quién asaltar';
+  if (!c.intel[foe].nest) return 'Aún no habéis encontrado su nido';
   if (c.strike) return 'Ya hay un asalto en marcha';
   if (!c.flags.length) return 'Marca antes un punto de reunión';
   if (c.flags.reduce((s, f) => s + f.n, 0) < MIN_STRIKE) return 'Todavía hay muy pocas reunidas';
@@ -66,7 +68,7 @@ export function retreat(w: World, c: Colony): void {
   const s = c.strike;
   if (!s) return;
   const p = w.colonies[s.foe].nests[0];
-  for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && w.ord[i] >= ORD.STRIKE) {
+  for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && raiding(w.ord[i])) {
     if (w.st[i] === ST.INVADE) w.eject(i, p.x, p.y);
     const k = Math.min(w.ord[i] - ORD.STRIKE, c.flags.length - 1);
     if (k < 0) { w.release(i); if (w.st[i] !== ST.INSIDE) { w.st[i] = ST.FLEE; w.timer[i] = 6; } continue; }
@@ -85,6 +87,7 @@ export function stepWar(w: World, c: Colony, dt: number): void {
   let left = 0, ready = 0, away = 0;
   if (c.flags.length || s) for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && w.ord[i]) {
     const o = w.ord[i];
+    if (o === ORD.SCOUT) continue;
     if (o >= ORD.STRIKE) { left++; continue; }
     const f = c.flags[o - ORD.FLAG];
     if (!f) { w.release(i); continue; }
@@ -107,7 +110,7 @@ export function stepWar(w: World, c: Colony, dt: number): void {
   c.threat = lookout(w, c, c.threat);
 }
 function endStrike(w: World, c: Colony): void {
-  for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && w.ord[i] >= ORD.STRIKE) {
+  for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === c.id && raiding(w.ord[i])) {
     const k = Math.min(w.ord[i] - ORD.STRIKE, c.flags.length - 1);
     if (k < 0) w.release(i); else { w.ord[i] = ORD.FLAG + k; if (w.st[i] === ST.INVADE) w.st[i] = ST.MARCH; }
   }
@@ -124,7 +127,7 @@ function lookout(w: World, c: Colony, old: Threat | null): Threat | null {
     if (s && s.foe === c.id) {
       // Se mide la que va más adelantada de la columna.
       let d = 1e9, n = 0, bx = 0, by = 0;
-      for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === o.id && w.ord[i] >= ORD.STRIKE) { n++; const q = len(w.x[i] - me.x, w.y[i] - me.y); if (q < d) { d = q; bx = w.x[i]; by = w.y[i]; } }
+      for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === o.id && raiding(w.ord[i])) { n++; const q = len(w.x[i] - me.x, w.y[i] - me.y); if (q < d) { d = q; bx = w.x[i]; by = w.y[i]; } }
       if (n && (!best || best.eta < 0)) best = { foe: o.id, x: bx, y: by, n, eta: Math.round(d / marchSpeed(o)), t: w.time };
     }
     if (best) continue;
@@ -143,7 +146,7 @@ export function marchSpeed(c: Colony): number {
 /** Anota por dónde entra cada columna. Dos lados separados dividen a las defensoras. */
 export function breach(w: World, c: Colony, i: number): void {
   const s = c.strike;
-  if (!s || w.ord[i] < ORD.STRIKE) return;
+  if (!s || !raiding(w.ord[i])) return;
   const k = w.ord[i] - ORD.STRIKE, d = len(w.x[i] - s.x, w.y[i] - s.y) || 1;
   s.gx[k] += (w.x[i] - s.x) / d; s.gy[k] += (w.y[i] - s.y) / d; s.gn[k]++;
   if (s.pincer || s.gn[0] < 3 || s.gn[1] < 3) return;

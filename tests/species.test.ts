@@ -85,7 +85,7 @@ describe('especies', () => {
       for (let i = 0; i < w.hi; i++) if (w.alive[i]) {
         expect(Number.isFinite(w.x[i]) && Number.isFinite(w.hp[i])).toBe(true);
         expect(w.x[i] >= 0 && w.x[i] <= w.map.n && w.y[i] >= 0 && w.y[i] <= w.map.n).toBe(true);
-        expect(w.st[i]).toBeLessThanOrEqual(ST.LOST);
+        expect(w.st[i]).toBeLessThanOrEqual(ST.MARCH);
       }
     }
   });

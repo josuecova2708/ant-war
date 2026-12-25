@@ -12,7 +12,7 @@ import type { Brain } from './ai.ts';
 export const SAVE_VERSION = 2;
 const ANTS = ['alive', 'x', 'y', 'h', 'st', 'col', 'caste', 'hp', 'load', 'loadKind', 'timer', 'cd', 'stun', 'energy', 'tk', 'tgt', 'tgen', 'gen', 'nest', 'mx', 'my', 'mem', 'side', 'ally', 'ord', 'ox', 'oy'] as const;
 const SCALARS = ['tick', 'preyId', 'winner', 'over', 'hi', 'water', 'wetAt', 'rain', 'rainLeft', 'nextRain', 'storm', 'fruitT', 'preyT'] as const;
-type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain'> & { ph: string[]; brain: Omit<Brain, 'route'> };
+type ColonyData = Omit<Colony, 'sp' | 'ph' | 'home' | 'fx' | 'fy' | 'brain' | 'fog'> & { ph: string[]; fog?: string; brain: Omit<Brain, 'route'> };
 export interface SaveData {
   v: number; setup: WorldSetup; rng: number[]; scalars: Record<string, number | boolean>;
   ants: Record<string, string>; colonies: ColonyData[]; prey: Prey[]; sources: Source[];
@@ -51,9 +51,9 @@ export function saveWorld(w: World): SaveData {
   for (const k of SCALARS) scalars[k] = w[k];
   const colonies = w.colonies.map((c): ColonyData => {
     const rest: Partial<Colony> = { ...c }, mind: Partial<Brain> = { ...c.brain };
-    for (const k of ['sp', 'ph', 'home', 'fx', 'fy', 'brain'] as const) delete rest[k];
+    for (const k of ['sp', 'ph', 'home', 'fx', 'fy', 'brain', 'fog'] as const) delete rest[k];
     delete mind.route;
-    return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), brain: mind as Omit<Brain, 'route'> };
+    return { ...(structuredClone(rest) as Omit<ColonyData, 'ph' | 'brain'>), ph: c.ph.map(packGrid), fog: packGrid(c.fog), brain: mind as Omit<Brain, 'route'> };
   });
   return { v: SAVE_VERSION, setup: structuredClone(w.setup), rng: [...w.rng.s], scalars, ants, colonies, prey: structuredClone(w.prey), sources: structuredClone(w.sources), commands: structuredClone(w.commands) };
 }
@@ -61,6 +61,8 @@ export function saveWorld(w: World): SaveData {
 export function loadWorld(d: SaveData): World {
   // Las partidas de versiones anteriores se siguen pudiendo jugar: lo que no traían toma su valor inicial.
   if (!(d.v >= 1 && d.v <= SAVE_VERSION)) throw new Error('version');
+  // En las partidas del formato 1 no había niebla: se siguen jugando sin ella.
+  if (d.v < 2) d.setup.fog = false;
   const w = new World(d.setup);
   for (const k of ANTS) {
     const a = w[k];
@@ -71,7 +73,8 @@ export function loadWorld(d: SaveData): World {
     new Uint8Array(a.buffer).set(b);
   }
   d.colonies.forEach((s, i) => {
-    const c = w.colonies[i], { ph, brain, ...rest } = s;
+    const c = w.colonies[i], { ph, brain, fog, ...rest } = s;
+    if (fog) unpackGrid(fog, c.fog);
     Object.assign(c, rest); c.sp = SPECIES[s.species];
     c.brain = { ...newBrain(), ...brain, route: null };
     ph.forEach((t, k) => unpackGrid(t, c.ph[k]));
@@ -82,7 +85,7 @@ export function loadWorld(d: SaveData): World {
   Object.assign(w, d.scalars);
   w.rng.s.set(d.rng);
   w.indexSources();
-  d.colonies.forEach((s, i) => { const c = w.colonies[i]; w.computeHome(c); c.homeDirty = s.homeDirty; if (c.emig) w.emigField(c); c.flags.forEach((_, k) => w.warField(c, k)); if (c.strike) w.warField(c, 2); });
+  d.colonies.forEach((s, i) => { const c = w.colonies[i]; w.computeHome(c, s.seeds); c.homeDirty = s.homeDirty; if (c.emig) w.emigField(c); c.flags.forEach((_, k) => w.warField(c, k)); if (c.strike) w.warField(c, 2); if (c.scout) w.warField(c, 3); });
   w.events.length = 0; w.commands = d.commands ?? [];
   return w;
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ST, World } from '../src/sim/world.ts';
 import type { WorldSetup } from '../src/sim/world.ts';
-import { ORD } from '../src/sim/war.ts';
+import { ORD, strikeBlock } from '../src/sim/war.ts';
 import { stage } from '../src/sim/ai.ts';
 import { loadWorld, saveWorld } from '../src/sim/save.ts';
 
-const base: WorldSetup = { seed: 5, biome: 'selva', calm: true, spiders: 0, prey: 0, colonies: [{ species: 'atta', ai: false, scale: 3 }, { species: 'atta', ai: false }] };
+const base: WorldSetup = { seed: 5, biome: 'selva', calm: true, fog: false, spiders: 0, prey: 0, colonies: [{ species: 'atta', ai: false, scale: 3 }, { species: 'atta', ai: false }] };
 const run = (w: World, s: number): void => { for (let i = 0; i < s * 20; i++) w.step(); };
 const muster = (two = false, foeScale = 1): World => {
   const w = new World({ ...base, colonies: [base.colonies[0], { ...base.colonies[1], scale: foeScale }] }), [a, b] = w.colonies;
@@ -27,6 +27,10 @@ describe('reunión y asalto', () => {
     const at: number[] = [];
     for (let i = 0; i < 400 && at.length < n * 0.6; i++) { w.step(); for (const e of w.events) if (e.k === 'invade') at.push(w.time); let q = 0; for (let k = 0; k < w.hi; k++) if (w.alive[k] && w.st[k] === ST.INVADE) q++; while (at.length < q) at.push(w.time); w.events.length = 0; }
     expect(at.at(-1)! - at[0]).toBeLessThan(6);
+  });
+  it('no se puede asaltar un nido que nadie ha visto', () => {
+    const w = new World({ ...base, fog: true });
+    expect(strikeBlock(w, w.colonies[0], 1)).toMatch(/encontrado/);
   });
   it('sin gente suficiente no hay asalto', () => {
     const w = new World(base), [a] = w.colonies;
@@ -71,7 +75,7 @@ describe('reunión y asalto', () => {
     const a = new World({ seed: 3, biome: 'selva', colonies: [{ species: 'atta', human: true }, { species: 'eciton' }] }); run(a, 30);
     const d = JSON.parse(JSON.stringify(saveWorld(a)));
     d.v = 1; delete d.ants.ord;
-    for (const c of d.colonies) { for (const k of ['flags', 'strike', 'threat', 'muster', 'door']) delete c[k]; delete c.brain.since; delete c.brain.rest; }
+    for (const c of d.colonies) { for (const k of ['flags', 'strike', 'threat', 'muster', 'door', 'fog', 'intel', 'scout', 'seeds']) delete c[k]; delete c.brain.since; delete c.brain.rest; }
     const b = loadWorld(d); run(b, 200);
     expect(b.time).toBeGreaterThan(200);
     expect(b.colonies.every((c) => Number.isFinite(c.food))).toBe(true);
