@@ -11,7 +11,7 @@ import type { GameEvent, World } from '../sim/world.ts';
 import { SPECIES } from '../sim/species.ts';
 import type { SpeciesId } from '../sim/species.ts';
 import { heightAt } from '../sim/map.ts';
-import { Rng, clamp, fbm, lerp, smooth, wrapAngle } from '../sim/math.ts';
+import { Rng, clamp, fbm, lerp, smooth, valueNoise, wrapAngle } from '../sim/math.ts';
 
 export const COLONY_COLORS = ['#f0a93b', '#e0506e', '#59a7e8', '#b98be8'];
 export const TINTS: V3[] = COLONY_COLORS.map(hex);
@@ -70,6 +70,13 @@ export function skyAt(h: number, rain: number): Light {
   return { dir: [d[0] / l, d[1] / l, d[2] / l], sun, sky, gnd, night: 1 - day };
 }
 
+/** Mancha orgánica 0..1: ruido girado y deformado, sin los bordes rectos del ruido de valor. */
+function patch(x: number, y: number, f: number, seed: number): number {
+  const u = x * 0.8 - y * 0.6 + 200, v = x * 0.6 + y * 0.8 + 200;
+  const a = (valueNoise(u * 0.09, v * 0.09, seed + 21) - 0.5) * 15 + (valueNoise(u * 0.31, v * 0.31, seed + 22) - 0.5) * 5, b = (valueNoise(u * 0.09, v * 0.09, seed + 23) - 0.5) * 15 + (valueNoise(u * 0.31, v * 0.31, seed + 24) - 0.5) * 5;
+  return fbm((u + a) * f, (v + b) * f, seed, 3);
+}
+
 interface Corpse { x: number; y: number; h: number; col: number; caste: number; t: number; seed: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; g: number; s: number; ds: number; k: number; r: number; vr: number; a: number; life: number; t: number; c: V3; add: boolean }
 interface Decor { m: Mesh; x: number; y: number; z: number; r: number; sx: number; sz: number; sway: number; tint: V3; min: number }
@@ -100,13 +107,16 @@ export class Scene {
   pAnt: Program; pProp: Program; pPart: Program; pNest: Program;
   private pGround: Program; private pWater: Program; private pRain: Program; sAnt: Program; sProp: Program;
   private prey: Record<string, { mesh: Mesh; pivots: Float32Array }> = {};
-  tiles: WebGLTexture;
+  tiles: WebGLTexture; private slope: WebGLTexture;
   private ground: { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } | null = null;
+  /** Tramos del índice del suelo: [inicio, cantidad, x0, y0, x1, y1] por losa, primero los detallados y luego los ligeros. */
+  private slabs: [number, number, number, number, number, number][][] = [[], []];
   private heightTex: WebGLTexture; private phTex: WebGLTexture; private phData = new Uint8Array(0);
   shTex: WebGLTexture | null = null; shFbo: WebGLFramebuffer | null = null;
   dummySh: WebGLTexture;
   private emptyVao: WebGLVertexArrayObject; private quadVao: WebGLVertexArrayObject;
-  private decor: Decor[] = [];
+  /** Adornos repartidos en casillas de 12 unidades: solo se miran las que caen en pantalla. */
+  private decor = new Map<number, Decor[]>();
   private world: World | null = null;
   private corpses: Corpse[] = [];
   private parts: Particle[] = [];
@@ -131,7 +141,7 @@ export class Scene {
     this.pNest = new Program(gl, GROUND_VS, NEST_FS, ATTRS);
     this.props = buildProps(gl);
     for (const k of Object.keys(PREY)) this.prey[k] = preyMesh(gl, k);
-    this.tiles = groundTiles(gl, q.tile);
+    const gt = groundTiles(gl, q.tile); this.tiles = gt.color; this.slope = gt.slope;
     this.heightTex = gl.createTexture()!; this.phTex = gl.createTexture()!;
     this.dummySh = this.depthTex(1);
     this.emptyVao = gl.createVertexArray()!;
@@ -170,10 +180,14 @@ export class Scene {
     this.q = q;
     if (redo && this.world) this.scatter(this.world);
   }
+  private quick: Partial<Record<SpeciesId, AntModel[]>> = {};
   model(sp: SpeciesId, caste: number): AntModel {
+    const row = this.quick[sp] ??= [], hit = row[caste + 1];
+    if (hit) return hit;
     const k = `${sp}${caste}`;
     let m = this.models.get(k);
     if (!m) { m = antModel(this.gl, caste < 0 ? MORPHS[sp].queen : MORPHS[sp].castes[caste]); this.models.set(k, m); }
+    row[caste + 1] = m;
     return m;
   }
 
@@ -198,23 +212,33 @@ export class Scene {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.phData);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     // Malla de terreno con margen exterior.
-    const pad = 54, N = n + pad * 2, v = new Float32Array((N + 1) * (N + 1) * VSTRIDE), idx = new Uint32Array(N * N * 6);
+    const pad = 54, N = n + pad * 2, v = new Float32Array((N + 1) * (N + 1) * VSTRIDE);
     const H = (x: number, y: number): number => { const e = Math.max(0, -x, -y, x - n, y - n); return heightAt(m, x, y) + e * 0.1; };
     let q = 0;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = i - pad, y = j - pad, h = H(x, y), nx = H(x - 1, y) - H(x + 1, y), ny = H(x, y - 1) - H(x, y + 1), l = Math.hypot(nx, ny, 2);
       let near = 0;
       for (const p of m.nests) near = Math.max(near, 1 - smooth(1.5, 9, Math.hypot(p.x - x, p.y - y)));
-      const mossy = fbm(x * 0.055 + 40, y * 0.055 + 40, m.seed + 5, 3);
+      const mossy = patch(x, y, 0.055, m.seed + 5);
       const shore = 1 - smooth(m.baseWater + 0.1, m.baseWater + 0.75, h);
       const dry = m.biome === 'claro' ? 0.62 : m.biome === 'ribera' ? 0.2 : 0;
       const mo = clamp((mossy - 0.44) * 4.2 * (m.biome === 'claro' ? 0.55 : 1), 0, 1) * (1 - near) * (1 - shore);
-      const sa = clamp(Math.max(shore * 0.95, near * 0.6, dry * smooth(0.3, 0.6, fbm(x * 0.05, y * 0.05, m.seed + 9, 3))), 0, 1);
-      v.set([x, y, h, nx / l, ny / l, 2 / l, mo, sa, clamp((heightAt(m, x - 2, y) + heightAt(m, x + 2, y) + heightAt(m, x, y - 2) + heightAt(m, x, y + 2)) / 4 - h, 0, 1), 0, 0, 0], q);
+      const sa = clamp(Math.max(shore * 0.95, near * 0.6, dry * smooth(0.3, 0.6, patch(x, y, 0.05, m.seed + 9))), 0, 1);
+      v.set([x, y, h, nx / l, ny / l, 2 / l, mo, sa, clamp((heightAt(m, x - 2, y) + heightAt(m, x + 2, y) + heightAt(m, x, y - 2) + heightAt(m, x, y + 2)) / 4 - h, 0, 1), valueNoise(x * 0.21 + 60, y * 0.21 + 60, 31) * 0.6 + valueNoise(x * 0.63 + 90, y * 0.63 + 90, 32) * 0.4, 0, 0], q);
       q += VSTRIDE;
     }
+    // Losas de 28 celdas: solo se dibujan las visibles, y de lejos el margen exterior va con celdas grandes.
+    const S = 28, idx = new Uint32Array(N * N * 6 * 2);
     let o = 0;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.set([a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1], o); o += 6; }
+    this.slabs = [false, true].map((far) => {
+      const out: [number, number, number, number, number, number][] = [];
+      for (let J = 0; J < N; J += S) for (let I = 0; I < N; I += S) {
+        const from = o, rim = I + S <= pad || J + S <= pad || I >= pad + n || J >= pad + n, st = far && rim ? 4 : 1;
+        for (let j = J; j < J + S; j += st) for (let i = I; i < I + S; i += st) { const a = j * (N + 1) + i, d = a + (N + 1) * st; idx[o++] = a; idx[o++] = a + st; idx[o++] = d; idx[o++] = a + st; idx[o++] = d + st; idx[o++] = d; }
+        out.push([from, o - from, I - pad, J - pad, I - pad + S, J - pad + S]);
+      }
+      return out;
+    });
     if (this.ground) { gl.deleteVertexArray(this.ground.vao); for (const b of this.ground.bufs) gl.deleteBuffer(b); }
     this.ground = this.staticMesh(v, idx);
     this.scatter(w);
@@ -237,7 +261,7 @@ export class Scene {
       tint ??= () => { const t = rng.range(0.82, 1.18); return [t * rng.range(0.94, 1.08), t, t * 0.95]; };
       for (let i = 0; i < count * k; i++) {
         const x = rng.range(-over, n + over), y = rng.range(-over, n + over), h = heightAt(m, x, y) + Math.max(0, -x, -y, x - n, y - n) * 0.1;
-        const mo = fbm(x * 0.055 + 40, y * 0.055 + 40, m.seed + 5, 3), a = rng.range(0, 6.28), s = rng.range(s0, s1), tn = tint();
+        const mo = patch(x, y, 0.055, m.seed + 5), a = rng.range(0, 6.28), s = rng.range(s0, s1), tn = tint();
         if (!ok(x, y, h, mo)) continue;
         if (m.nests.some((p, q) => q < w.colonies.length && Math.hypot(p.x - x, p.y - y) < 7) || m.props.some((p) => Math.hypot(p.x - x, p.y - y) < (p.kind === 'tronco' ? 1.2 : p.r * 0.95))) continue;
         d.push({ m: mesh, x, y, z: h - 0.03, r: a, sx: s, sz: s * rng.range(0.85, 1.15), sway, tint: tn, min });
@@ -257,7 +281,8 @@ export class Scene {
     put(P.mush, dry ? 20 : 120, 0.6, 1.4, 0, (_x, _y, h, mo) => h > land + 0.3 && mo > 0.42 && mo < 0.6, 6);
     put(P.pebble, 900, 0.5, 2.2, 0, (_x, _y, h, mo) => h > m.baseWater - 0.5 && (h < m.baseWater + 0.7 || mo < 0.42 || dry), 11, () => { const t = rng.range(0.7, 1.15); return [t, t * 0.97, t * 0.92]; });
     put(P.twig, 170, 0.7, 1.9, 0, (_x, _y, h, mo) => h > land && mo < 0.55, 7);
-    this.decor = d;
+    this.decor.clear();
+    for (const q of d) { const k = Math.floor((q.x + 60) / 12) * 64 + Math.floor((q.y + 60) / 12), l = this.decor.get(k); if (l) l.push(q); else this.decor.set(k, [q]); }
   }
 
   // ---------- Efectos ----------
@@ -328,12 +353,14 @@ export class Scene {
     // Sombras.
     const SH = this.q.shadow;
     let shMat: Float32Array = id4;
+    // De lejos la sombra de una hormiga o de una brizna mide menos de un píxel: no se dibuja.
     if (SH && this.shFbo) {
       shMat = this.shadowMatrix(L.dir, SH);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFbo);
       gl.viewport(0, 0, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
-      this.drawObjects(this.sProp, this.sAnt, lists, shMat);
+      const P = this.props, small = new Set<Mesh>([...P.grass, ...P.grassLo, ...P.dead, P.herbLo, P.herb, P.pebble, P.twig, P.mushLo, P.drop, P.seed, P.crumb]);
+      this.drawObjects(this.sProp, this.sAnt, cam.zoom < 12 ? { antMeshes: [], propMeshes: lists.propMeshes.filter((q) => !small.has(q)) } : lists, shMat);
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
@@ -348,18 +375,30 @@ export class Scene {
 
     const px = cam.zoom * (this.canvas.width / cam.w);
     this.stats.calls = 0; this.stats.tris = 0;
-    // Terreno.
-    const G = this.common(this.pGround, vp, shMat, w.rain, SH);
-    const b = o.brush;
-    G.i('u_tile', 1).i('u_ph', 3).f('u_n', w.map.n).f('u_water', w.water).f('u_phOn', o.pheromones).f('u_px', px)
-      .f('u_brush', b?.x ?? 0, b?.y ?? 0, b?.r ?? 0, b ? 1 : 0).f('u_brushCol', ...(b?.c ?? [0, 0, 0]) as V3)
-      .f('u_soil', ...(w.map.biome === 'claro' ? [1.16, 1.02, 0.84] : w.map.biome === 'ribera' ? [0.98, 1, 0.95] : [1, 0.98, 0.94]) as V3);
-    gl.bindVertexArray(this.ground!.vao); gl.drawElements(gl.TRIANGLES, this.ground!.n, gl.UNSIGNED_INT, 0);
-    this.stats.calls++; this.stats.tris += this.ground!.n / 3;
-
+    // Primero los objetos: el suelo es lo más caro por píxel y así no se calcula donde queda tapado.
     this.common(this.pProp, vp, shMat, w.rain, SH).f('u_wind', 1 + w.rain * 1.6);
     this.common(this.pAnt, vp, shMat, w.rain, SH).f('u_near', smooth(34, 75, cam.zoom));
     this.drawObjects(this.pProp, this.pAnt, lists, vp);
+
+    // Terreno.
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.slope);
+    const G = this.common(this.pGround, vp, shMat, w.rain, SH);
+    const b = o.brush;
+    G.i('u_tile', 1).i('u_slope', 4).i('u_ph', 3).f('u_n', w.map.n).f('u_water', w.water).f('u_phOn', o.pheromones).f('u_px', px)
+      .f('u_brush', b?.x ?? 0, b?.y ?? 0, b?.r ?? 0, b ? 1 : 0).f('u_brushCol', ...(b?.c ?? [0, 0, 0]) as V3)
+      .f('u_soil', ...(w.map.biome === 'claro' ? [1.16, 1.02, 0.84] : w.map.biome === 'ribera' ? [0.98, 1, 0.95] : [1, 0.98, 0.94]) as V3);
+    gl.bindVertexArray(this.ground!.vao);
+    const hw = cam.w / 2 / cam.zoom + 1, hh = cam.h / 2 / cam.zoom / Math.cos(cam.tilt) + 1;
+    let from = 0, count = 0;
+    const flush = (): void => { if (count) { gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, from * 4); this.stats.calls++; this.stats.tris += count / 3; } count = 0; };
+    for (const [a, k, x0, y0, x1, y1] of this.slabs[cam.zoom < 12 ? 1 : 0]) {
+      // El relieve desplaza la imagen unas unidades hacia arriba: margen extra por abajo.
+      if (x1 < cam.x - hw || x0 > cam.x + hw || y1 < cam.y - hh - 3 || y0 > cam.y + hh + 6) continue;
+      if (count && from + count !== a) flush();
+      if (!count) from = a;
+      count += k;
+    }
+    flush();
 
     // Agua.
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -414,13 +453,17 @@ export class Scene {
     }
   }
 
+  /** Tamaño en píxeles desde el que una hormiga usa la malla fina. Sube si hay muchas en pantalla. */
+  private fine = 46;
   private rivalTint: (col: number) => number = () => 0;
   private lane = new Float32Array(4096);
   private collect(w: World, alpha: number, dt: number): { antMeshes: AntBatch[]; propMeshes: Mesh[] } {
     const P = this.props, cam = this.cam, z = cam.zoom, m = w.map;
-    const pm: Mesh[] = [...P.rock, P.log, ...P.shrub, P.flower, ...P.grass, P.fern, P.herb, ...P.dead, P.mush, P.pebble, P.twig, ...P.fruit, P.mound, P.leafnest, P.seed, P.crumb, P.cut, P.drop];
+    const pm: Mesh[] = [...P.rock, P.log, ...P.shrub, P.flower, ...P.grass, P.fern, P.herb, P.fernLo, P.herbLo, P.mushLo, ...P.grassLo, ...P.dead, P.mush, P.pebble, P.twig, ...P.fruit, P.mound, P.leafnest, P.seed, P.crumb, P.cut, P.drop];
     for (const q of pm) q.clear();
-    for (const d of this.decor) if (z > d.min && this.visible(d.x, d.y, 2.5)) d.m.push(d.x, d.y, d.z, d.r, d.sx, d.sz, d.sway, 1, d.tint[0], d.tint[1], d.tint[2], 0);
+    const lite = new Map<Mesh, Mesh>([[P.fern, P.fernLo], [P.herb, P.herbLo], [P.mush, P.mushLo], [P.grass[0], P.grassLo[0]], [P.grass[1], P.grassLo[1]]]);
+    const hx = cam.w / 2 / z + 2.5, hy = cam.h / 2 / z / Math.cos(cam.tilt) + 2.5, cell = (v: number): number => Math.floor((v + 60) / 12);
+    for (let I = cell(cam.x - hx); I <= cell(cam.x + hx); I++) for (let J = cell(cam.y - hy); J <= cell(cam.y + hy + 5); J++) for (const d of this.decor.get(I * 64 + J) ?? []) if (z > d.min && this.visible(d.x, d.y, 2.5)) (z * d.sx < 28 ? lite.get(d.m) ?? d.m : d.m).push(d.x, d.y, d.z, d.r, d.sx, d.sz, d.sway, 1, d.tint[0], d.tint[1], d.tint[2], 0);
     m.props.forEach((p) => {
       if (!this.visible(p.x, p.y, 8)) return;
       const h = heightAt(m, p.x, p.y), t = 0.88 + p.v * 0.24;
@@ -483,7 +526,7 @@ export class Scene {
       const paused = dt === 0 ? 0 : 1;
       this.phase[i] += (sp * this.simDt * paused / (0.68 * k.size)) * 6.2832;
       const st = w.st[i], mdl = this.model(c.species, w.caste[i]), boost = grow(k.size), px = k.size * z * boost;
-      const lod = px > 46 ? mdl.hi : px > 13 ? mdl.mid : mdl.far;
+      const lod = px > this.fine ? mdl.hi : px > 13 ? mdl.mid : mdl.far;
       const act = st === ST.RAFT ? 5 : st === ST.FIGHT && sp < 1 ? 2 : st === ST.HARVEST ? 3 : w.load[i] > 0 ? 1 : 0;
       const g = Math.max(heightAt(m, x, y), w.water - 0.12), t = TINTS[c.id], s = k.size * boost;
       get(lod, mdl.pivots, false, c.species === 'paraponera').push(x, y, g, this.rh[i], this.phase[i], st === ST.HARVEST || st === ST.RAFT ? 0 : this.mv[i], act, ((i * 0.618) % 1) * 0.99 + this.rivalTint(w.col[i]), t[0], t[1], t[2], s);
@@ -502,6 +545,7 @@ export class Scene {
         }
       }
     }
+    this.fine += (46 + clamp((shown - 50) * 0.5, 0, 44) - this.fine) * 0.05;
     // Balsa: malla tupida de obreras enlazadas bajo las que van en la superficie.
     for (const c of w.colonies) if (c.raft && c.raft.n > 0) {
       const r = c.raft, mdl = this.model(c.species, 0), sz = c.sp.castes[0].size, mesh = get(z * sz > 40 ? mdl.hi : z * sz > 13 ? mdl.mid : mdl.far, mdl.pivots), t = TINTS[c.id], N = Math.round(r.n * 3.2), rr = 0.42 * Math.sqrt(r.n + 1) + 0.25, H = Math.max(w.water, heightAt(m, r.x, r.y));

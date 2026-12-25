@@ -143,6 +143,7 @@ export class World {
     this.water = this.map.baseWater;
     this.hN = Math.ceil(n / HCELL);
     this.hStart = new Int32Array(this.hN * this.hN + 1);
+    this.shut = new Uint8Array(this.map.n ** 2);
     this.updateWet();
     this.indexSources();
     setup.colonies.forEach((c, i) => this.addColony(c, i));
@@ -268,8 +269,9 @@ export class World {
     }
     for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
       const i = y * n + x, v = d[i];
+      if (v >= INF) { c.fx[i] = c.fy[i] = 0; continue; }
       let gx = 0, gy = 0;
-      if (v < INF) for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < 8; k++) {
         const o = d[i + NY[k] * n + NX[k]];
         if (o < v) { const w = (v - o) / NC[k]; gx += NX[k] * w * NW[k]; gy += NY[k] * w * NW[k]; }
       }
@@ -277,8 +279,13 @@ export class World {
       c.fx[i] = gx / l; c.fy[i] = gy / l;
     }
   }
+  private readonly buckets: number[][] = Array.from({ length: 16 }, () => []);
+  private shut = new Uint8Array(0);
   private dial(d: Float32Array, seeds: [number, number][], block: Uint8Array, wet: Uint8Array): void {
-    const n = this.map.n, B: number[][] = Array.from({ length: 16 }, () => []);
+    const n = this.map.n, B = this.buckets, shut = this.shut, off = NX.map((x, k) => NY[k] * n + x);
+    // Un solo mapa de celdas cerradas, con el borde incluido, evita comprobar límites en cada vecina.
+    for (let i = 0; i < shut.length; i++) shut[i] = block[i] | wet[i];
+    for (let i = 0; i < n; i++) shut[i] = shut[n * (n - 1) + i] = shut[i * n] = shut[i * n + n - 1] = 1;
     let left = 0, cur = 0;
     for (const [i, v] of seeds) { d[i] = v; B[v & 15].push(i); left++; cur = v; }
     while (left > 0) {
@@ -287,8 +294,8 @@ export class World {
         const i = b.pop()!; left--;
         if (d[i] !== cur) continue;
         for (let k = 0; k < 8; k++) {
-          const j = i + NY[k] * n + NX[k], x = j % n;
-          if (j < n || j >= n * (n - 1) || x === 0 || x === n - 1 || block[j] || wet[j]) continue;
+          const j = i + off[k];
+          if (shut[j]) continue;
           const nd = cur + NC[k];
           if (nd < d[j]) { d[j] = nd; B[nd & 15].push(j); left++; }
         }
@@ -315,7 +322,8 @@ export class World {
     }
     for (let i = 0; i < this.hi; i++) if (this.alive[i]) this.stepAnt(i);
     this.stepPrey();
-    if (this.tick % 5 === 0) this.evaporate();
+    // Una colonia por paso: así ningún paso carga con todas.
+    for (const c of this.colonies) if (this.tick % 5 === c.id) this.evaporate(c);
     if (this.tick % 20 === 0) this.stepSources();
     if (this.tick % 100 === 0) for (const c of this.colonies) c.hist.push(this.popOf(c));
     if (this.events.length >= 400) this.events.splice(0, 200);
@@ -387,10 +395,10 @@ export class World {
     this.sources.push(s);
   }
 
-  private evaporate(): void {
-    const which = (this.tick / 5) % 2, n = this.map.n, wash = 1 - this.rain * 0.011;
+  private evaporate(c: Colony): void {
+    const which = Math.floor(this.tick / 5) % 2, n = this.map.n, wash = 1 - this.rain * 0.011;
     const rate = [0.9935 * wash, 0.989 * wash, 0.9955 * wash];
-    for (const c of this.colonies) for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 3; k++) {
       const a = c.ph[k], r = rate[k];
       if (which === 0) { for (let i = 0; i < a.length; i++) if (a[i] !== 0) { const v = a[i] * r; a[i] = v < 0.02 ? 0 : v; } } else {
         const w = 0.012;
@@ -600,7 +608,11 @@ export class World {
         if (p.build >= 1) { c.homeDirty = true; this.emit('nest', p.x, p.y, 0, c.id); }
       } else if (!c.invaders) p.hp = Math.min(p.maxHp, p.hp + dt);
     }
-    if (!c.invaders) c.queenHp = Math.min(sp.queenHp, c.queenHp + dt * 1.2);
+    if (pop === 0 && !c.brood.length && c.food <= 10) {
+      // Sin obreras, sin cría y sin reservas para poner otro huevo, la colonia se extingue sola.
+      c.queenHp -= dt * 6;
+      if (c.queenHp <= 0) { this.fall(c, null); return; }
+    } else if (!c.invaders) c.queenHp = Math.min(sp.queenHp, c.queenHp + dt * 1.2);
   }
   store(c: Colony, v: number): void {
     if (!c.human) v *= HARVEST[c.difficulty];

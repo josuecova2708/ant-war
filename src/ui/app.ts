@@ -1,4 +1,5 @@
 import { Scene, QUALITY } from '../render/scene.ts';
+import { Adapt } from '../render/adapt.ts';
 import type { WorldSetup, Difficulty } from '../sim/world.ts';
 import { World } from '../sim/world.ts';
 import { SPECIES, SPECIES_IDS } from '../sim/species.ts';
@@ -37,8 +38,10 @@ export class App implements GameHost {
   game: Game | null = null;
   demo: World | null = null;
   private demoAcc = 0;
+  private star = 0;
   private last = 0;
   readonly sound = sound;
+  readonly adapt = new Adapt();
   fps = 60;
   cpu = 0;
   private screen: HTMLElement | null = null;
@@ -65,7 +68,13 @@ export class App implements GameHost {
     const t0 = performance.now();
     if (this.game) this.game.frame(dt);
     else if (this.demo) this.demoFrame(dt);
-    this.cpu += (performance.now() - t0 - this.cpu) * 0.05;
+    const js = performance.now() - t0;
+    this.cpu += (js - this.cpu) * 0.05;
+    if (store.settings.quality === 'auto' && this.adapt.frame(dt, js / 1000)) {
+      this.scene.dyn = this.adapt.scale;
+      // Si ni con menos resolución llega, también se simplifican las sombras.
+      if (this.adapt.scale < 0.7 && this.scene.q.shadow > 1024) this.scene.setQuality({ ...this.scene.q, shadow: 1024 });
+    }
     const g = this.game, w = g?.w ?? this.demo;
     if (w) sound.update({ place: !g ? 'portada' : g.view === 'nido' ? 'nido' : 'fuera', rain: w.rain, night: w.night, danger: g && !g.paused ? g.danger : 0, speed: g?.speed ?? 1 });
     if (g && !g.paused && (this.saveIn -= dt) <= 0) this.autosave();
@@ -85,9 +94,17 @@ export class App implements GameHost {
   }
   private demoCam(dt: number, jump: boolean): void {
     const w = this.demo!, c = this.scene.cam, p = w.colonies[0].nests[0];
-    // Sigue la hoja cargada más cercana al encuadre.
-    let bx = p.x, by = p.y, bd = 1e9;
-    for (let i = 0; i < w.hi; i++) if (w.alive[i] && w.col[i] === 0 && w.st[i] === 2 && w.loadKind[i] === 2 && w.load[i] > 0) { const far = Math.hypot(w.x[i] - p.x, w.y[i] - p.y); if (far < 7) continue; const d = Math.hypot(w.x[i] - c.tx, w.y[i] - c.ty) - far * 0.5; if (d < bd) { bd = d; bx = w.x[i]; by = w.y[i]; } }
+    // Busca la hoja cargada con más compañía alrededor y se queda con ella hasta que llega al nido.
+    const loaded = (i: number): boolean => !!w.alive[i] && w.col[i] === 0 && w.st[i] === 2 && w.loadKind[i] === 2 && w.load[i] > 0 && Math.hypot(w.x[i] - p.x, w.y[i] - p.y) > 5;
+    if (jump || !loaded(this.star)) {
+      let best = -1;
+      for (let i = 0; i < w.hi; i++) if (loaded(i)) {
+        let s = Math.hypot(w.x[i] - p.x, w.y[i] - p.y) * 0.12;
+        for (let q = 0; q < w.hi; q++) if (w.alive[q] && w.outside(q)) { const d = Math.hypot(w.x[q] - w.x[i], w.y[q] - w.y[i]); if (d < 5) s += w.load[q] > 0 ? 1.4 - d * 0.2 : 0.6 - d * 0.1; }
+        if (s > best) { best = s; this.star = i; }
+      }
+    }
+    const on = loaded(this.star), bx = on ? w.x[this.star] : p.x, by = on ? w.y[this.star] : p.y;
     const m = window.innerWidth < 820;
     this.scene.resize();
     c.min = 4; c.tz = m ? 66 : 92;
@@ -179,7 +196,7 @@ export class App implements GameHost {
       const out = el('b', {}, `${Math.round(get() * 100)}`), i = el('input', { type: 'range', id, min: 0, max: 100, value: Math.round(get() * 100), oninput: () => { set(+i.value / 100); out.textContent = i.value; sound.volumes(S.music, S.fx); store.keep(); }, onchange: () => sound.ui('aviso') });
       return el('div', {}, el('label.split', { for: id }, el('span', {}, label), out), i);
     };
-    const q = el('div.seg', {}, ...(['auto', 'alta', 'media', 'baja'] as const).map((k) => el('button', { 'aria-pressed': S.quality === k, onclick: () => { S.quality = k; store.keep(); this.scene.setQuality(QUALITY[pickQuality()]); for (const b of q.children) b.setAttribute('aria-pressed', String(b.textContent!.toLowerCase() === k)); } }, k[0].toUpperCase() + k.slice(1))));
+    const q = el('div.seg', {}, ...(['auto', 'alta', 'media', 'baja'] as const).map((k) => el('button', { 'aria-pressed': S.quality === k, onclick: () => { S.quality = k; store.keep(); this.adapt.reset(); this.scene.dyn = 1; this.scene.setQuality(QUALITY[pickQuality()]); for (const b of q.children) b.setAttribute('aria-pressed', String(b.textContent!.toLowerCase() === k)); } }, k[0].toUpperCase() + k.slice(1))));
     const wipe = el('button.btn', { onclick: () => { if (wipe.dataset.sure) { store.wipe(); wipe.textContent = 'Progreso borrado'; wipe.disabled = true; } else { wipe.dataset.sure = '1'; wipe.textContent = 'Toca otra vez para borrar'; } } }, 'Borrar progreso y partida');
     const body = [slider('v-musica', 'Música', () => S.music, (v) => { S.music = v; }), slider('v-efectos', 'Efectos y ambiente', () => S.fx, (v) => { S.fx = v; }), el('div', {}, el('span.lab', {}, 'Calidad gráfica'), q, el('p.note', {}, 'En automático, la resolución baja sola si el equipo no llega a 60 imágenes por segundo.'))];
     if (back) { const m = this.modal(el('h2', {}, 'Ajustes'), ...body, el('button.btn.go', { onclick: () => { m.remove(); back(); } }, 'Volver')); return; }

@@ -115,10 +115,12 @@ function route(w: World, c: Colony, x: number, y: number, ch: number, min: numbe
   }
   pts.push([x, y]);
   if (weak < pts.length * 1.5) return;
-  // Del nido hacia fuera: si la reserva se agota, queda el tramo útil.
+  // Del nido hacia fuera: si la reserva se agota, queda el tramo útil. Mientras haya huecos no se repasa lo que aún huele,
+  // porque si no la pintura se gasta cerca de casa y el rastro nunca llega a un destino lejano.
+  const gaps = pts.some(([px, py]) => a[w.cell(px, py)] < min), need = gaps ? min : min * 2;
   for (let k = pts.length - 1; k > 0; k--) {
     const [x0, y0] = pts[k], [x1, y1] = pts[k - 1];
-    if (a[w.cell(x1, y1)] < min * 2) w.commands.push({ t: 'paint', col: c.id, ch, x0, y0, x1, y1 });
+    if (a[w.cell(x1, y1)] < need) w.commands.push({ t: 'paint', col: c.id, ch, x0, y0, x1, y1 });
   }
 }
 

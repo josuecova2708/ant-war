@@ -2,22 +2,35 @@ import { Rng, valueNoise } from '../sim/math.ts';
 import type { GL } from './gl.ts';
 
 /** Tres suelos pintados por código y repetibles: hojarasca, musgo y arena. Alfa = altura para el relieve. */
-export function groundTiles(gl: GL, S: number): WebGLTexture {
-  const t = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(S) + 1, gl.RGBA8, S, S, 3);
+export function groundTiles(gl: GL, S: number): { color: WebGLTexture; slope: WebGLTexture } {
+  const make = (fmt: number): WebGLTexture => {
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(S) + 1, fmt, S, S, 3);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
+  };
+  const color = make(gl.RGBA8), slope = make(gl.RG8), e = S >> 8, M = S - 1;
   [litter, moss, sand].forEach((paint, layer) => {
     const c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d', { willReadFrequently: true })!;
     paint(g, S, new Rng(77 + layer));
     const im = g.getImageData(0, 0, S, S), d = im.data;
     for (let i = 0; i < d.length; i += 4) d[i + 3] = Math.min(255, (d[i] * 0.35 + d[i + 1] * 0.5 + d[i + 2] * 0.15) * 1.5);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, color);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer));
+    // Pendiente ya calculada: ahorra seis lecturas de textura por píxel.
+    const q = new Uint8Array(S * S * 2);
+    for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i += 2) {
+      const a = d[(y * S + x) * 4 + 3];
+      q[i] = Math.max(0, Math.min(255, 128 + a - d[(y * S + ((x + e) & M)) * 4 + 3])); q[i + 1] = Math.max(0, Math.min(255, 128 + a - d[(((y + e) & M) * S + x) * 4 + 3]));
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, slope);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, S, S, 1, gl.RG, gl.UNSIGNED_BYTE, q);
   });
-  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  return t;
+  for (const t of [color, slope]) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
+  return { color, slope };
 }
 
 type G2 = CanvasRenderingContext2D;

@@ -101,7 +101,7 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .colony.board { width: 206px; top: calc(8px + var(--t)); left: 8px; } .board .end { font-size: 12px; } .hud:has(.board) .top { max-width: 158px; } .hud:has(.board) .speed button { min-width: 30px; }
   .guide { bottom: calc(196px + var(--b)); padding: 10px 13px 6px; } .guide p { font-size: 15px; } .hud:has(.castes.open) .guide { bottom: calc(312px + var(--b)); }
   body { font-size: 14px; }
-  .colony { left: 8px; top: calc(8px + var(--t)); width: 148px; padding: 6px 10px 8px; } .colony header em, .colony .end { display: none; } .colony h2 { font-size: 16px; } .colony header { margin-bottom: 2px; } .row { min-height: 20px; gap: 6px; } .row .ic { width: 16px; height: 16px; } .colony .bar { height: 5px; margin-bottom: 2px; }
+  .colony { left: 8px; top: calc(8px + var(--t)); width: 154px; padding: 6px 10px 8px; } .colony header em, .colony .end { display: none; } .colony h2 { font-size: 15.5px; } .colony header { margin-bottom: 2px; } .row { min-height: 20px; gap: 6px; } .row .ic { width: 16px; height: 16px; } .colony .bar { height: 5px; margin-bottom: 2px; }
   .top { right: 8px; top: calc(8px + var(--t)); flex-wrap: wrap; justify-content: flex-end; max-width: 206px; gap: 6px; } .speed button { min-width: 33px; height: 40px; } .sq { width: 44px; height: 44px; }
   .sky { top: auto; bottom: calc(92px + var(--b)); left: 8px; transform: none; padding: 5px 11px; gap: 9px; font-size: 13px; }
   .tools { left: 8px; right: 8px; transform: none; bottom: calc(8px + var(--b)); gap: 2px; padding: 6px 5px; } .tool { flex: 1; min-width: 0; height: 58px; font-size: 11px; } .tool kbd { display: none; } .ability { flex: 1.35; margin-left: 2px; line-height: 1.05; } .ability small { display: none; } .ability .ic { width: 19px; height: 19px; }
@@ -115,5 +115,17 @@ input[type=range] { width: 100%; accent-color: var(--amber); height: 30px; }
   .wrap { padding-left: 14px; padding-right: 14px; }
 }
 @media (min-width: 821px) { .only-m { display: none !important; } }
-@media (max-height: 520px) and (min-width: 600px) { .castes { display: none; } .castes.open { display: block; bottom: calc(84px + var(--b)); } .only-m { display: grid !important; } .mini canvas { width: 84px; height: 84px; } .title h1 { font-size: 60px; } .title { justify-content: flex-start; } }
+@media (max-height: 520px) and (min-width: 600px) {
+  .colony { left: 8px; top: calc(8px + var(--t)); width: 154px; padding: 6px 10px 8px; } .colony.board { width: 206px; } .colony header em, .colony .end { display: none; } .colony h2 { font-size: 15.5px; } .colony .row { min-height: 20px; } .colony .bar { height: 5px; margin-bottom: 2px; }
+  .top { top: calc(8px + var(--t)); right: 8px; flex-wrap: nowrap; max-width: none; } .hud:has(.board) .top { max-width: none; }
+  .sky { left: 168px; top: calc(8px + var(--t)); bottom: auto; transform: none; padding: 7px 11px; gap: 9px; font-size: 13px; } .hud:has(.board) .sky { left: 224px; }
+  .castes { display: none; } .castes.open { display: block; left: 168px; right: auto; width: 268px; bottom: calc(82px + var(--b)); z-index: 3; } .only-m { display: grid !important; }
+  .mini { right: 8px; bottom: calc(8px + var(--b)); padding: 3px; } .mini canvas { width: 84px; height: 84px; }
+  .tools { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(8px + var(--b)); padding: 5px; } .tool { height: 54px; flex: none; min-width: 60px; } .tool kbd, .ability small { display: none; } .ability { line-height: 1.05; }
+  .goals { top: calc(60px + var(--t)); right: 8px; width: 190px; padding: 7px 10px 8px; font-size: 12.5px; } .goals h2 { font-size: 14px; } .goals p { display: none; } .goals.open { width: 240px; } .goals.open p { display: block; }
+  .guide { left: calc(50% + 34px); bottom: calc(80px + var(--b)); width: 440px; padding: 8px 14px 4px; } .guide p { font-size: 14.5px; } .hud:has(.castes.open) .guide { bottom: auto; top: calc(62px + var(--t)); left: auto; right: 8px; transform: none; width: 360px; }
+  .toasts { top: calc(60px + var(--t)); } .hint { bottom: calc(82px + var(--b)); }
+  .title { justify-content: center; padding: 14px clamp(20px, 5vw, 60px); } .title h1 { font-size: 56px; } .title > p { font-size: 16px; margin: 8px 0 14px; } .title nav { width: min(560px, 100%); grid-template-columns: 1fr 1fr; } .title nav .btn { min-height: 46px; font-size: 16px; }
+  .modal .box { padding-top: 14px; padding-bottom: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } .btn { transition: none; } }

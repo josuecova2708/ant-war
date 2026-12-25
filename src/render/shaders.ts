@@ -157,18 +157,16 @@ export const GROUND_VS = `in vec3 a_pos, a_nor; in vec4 a_col; in vec2 a_bw; uni
 void main(){ v_n = a_nor; v_wp = a_pos; v_c = a_col; gl_Position = u_vp * vec4(a_pos, 1.0); }`;
 export const GROUND_FS = `${LIT}
 in vec3 v_n, v_wp; in vec4 v_c; out vec4 o;
-uniform sampler2DArray u_tile; uniform sampler2D u_ph; uniform float u_n, u_water, u_phOn, u_px; uniform vec4 u_brush; uniform vec3 u_brushCol; uniform vec3 u_soil;
+uniform sampler2DArray u_tile, u_slope; uniform sampler2D u_ph; uniform float u_n, u_water, u_phOn, u_px; uniform vec4 u_brush; uniform vec3 u_brushCol; uniform vec3 u_soil;
 void main(){
   vec2 w = v_wp.xy, uv = w / 21.0;
-  float big = vnoise(w * 0.21) * 0.6 + vnoise(w * 0.63) * 0.4;
+  float big = v_c.a;
   vec4 A = texture(u_tile, vec3(uv, 0.0)), B = texture(u_tile, vec3(uv * 1.13 + 0.37, 1.0)), C = texture(u_tile, vec3(uv * 1.31 + 0.71, 2.0));
   float mo = smoothstep(0.32, 0.68, v_c.r + (big - 0.5) * 0.55 + (B.a - A.a) * 0.35);
   float sa = smoothstep(0.35, 0.65, v_c.g + (big - 0.5) * 0.3 + (C.a - A.a) * 0.3);
   vec4 t = mix(mix(A, B, mo), C, sa);
-  float e = 0.0035;
-  float hx = mix(mix(texture(u_tile, vec3(uv + vec2(e, 0), 0.0)).a, texture(u_tile, vec3(uv * 1.13 + 0.37 + vec2(e, 0), 1.0)).a, mo), texture(u_tile, vec3(uv * 1.31 + 0.71 + vec2(e, 0), 2.0)).a, sa);
-  float hy = mix(mix(texture(u_tile, vec3(uv + vec2(0, e), 0.0)).a, texture(u_tile, vec3(uv * 1.13 + 0.37 + vec2(0, e), 1.0)).a, mo), texture(u_tile, vec3(uv * 1.31 + 0.71 + vec2(0, e), 2.0)).a, sa);
-  vec3 n = normalize(v_n + vec3(t.a - hx, t.a - hy, 0.0) * 1.7);
+  vec2 sl = mix(mix(texture(u_slope, vec3(uv, 0.0)).rg, texture(u_slope, vec3(uv * 1.13 + 0.37, 1.0)).rg, mo), texture(u_slope, vec3(uv * 1.31 + 0.71, 2.0)).rg, sa) - 0.502;
+  vec3 n = normalize(v_n + vec3(sl, 0.0) * 1.7);
   vec3 c = t.rgb * mix(vec3(1.0), u_soil, 0.75);
   float near = smoothstep(26.0, 70.0, u_px);
   if (near > 0.0) { vec3 fine = texture(u_tile, vec3(uv * 4.1 + 0.2, sa > 0.5 ? 2.0 : mo > 0.5 ? 1.0 : 0.0)).rgb; c = mix(c, c * (0.35 + fine * 2.6), near * 0.42); float d = texture(u_tile, vec3(uv * 5.3, 2.0)).a, d2 = vnoise(w * 17.0) * 0.6 + vnoise(w * 41.0) * 0.4; c *= 1.0 + near * ((d - 0.5) * 0.4 + (d2 - 0.5) * 0.42); }
@@ -178,8 +176,8 @@ void main(){
   c *= mix(vec3(1.0), vec3(0.5, 0.52, 0.5), shore * 0.85);
   c = moon(c);
   // Lluvia: el suelo se oscurece y los charcos aparecen en las zonas bajas de la trama.
-  vec2 pw = mat2(0.8, 0.6, -0.6, 0.8) * w + 1.5 * vec2(vnoise(w * 0.7), vnoise(w * 0.7 + 8.0));
-  float pud = u_rain * smoothstep(0.7, 0.8, vnoise(pw * 0.21 + 4.0) * 0.6 + vnoise(pw * 0.55) * 0.28 + (1.0 - t.a) * 0.22 - sa * 0.1) * (1.0 - mo * 0.8);
+  float pud = 0.0;
+  if (u_rain > 0.0) { vec2 pw = mat2(0.8, 0.6, -0.6, 0.8) * w + 1.5 * vec2(vnoise(w * 0.7), vnoise(w * 0.7 + 8.0)); pud = u_rain * smoothstep(0.7, 0.8, vnoise(pw * 0.21 + 4.0) * 0.6 + vnoise(pw * 0.55) * 0.28 + (1.0 - t.a) * 0.22 - sa * 0.1) * (1.0 - mo * 0.8); }
   c *= 1.0 - 0.36 * u_rain; c *= 1.0 - 0.45 * pud;
   float gloss = max(shore * 0.55, u_rain * 0.2) * (0.35 + 0.65 * t.a) * (1.0 - pud);
   n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pud * 0.9));

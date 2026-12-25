@@ -9,6 +9,15 @@ const solo = (species: SpeciesId, o: Partial<WorldSetup> = {}): WorldSetup => ({
 const run = (w: World, s: number): World => { for (let i = 0; i < s * 20; i++) w.step(); return w; };
 
 describe('especies', () => {
+  it('una reina sin obreras, cría ni comida muere y la partida termina', () => {
+    const w = new World(solo('atta', { colonies: [{ species: 'atta', human: true }, { species: 'solenopsis', ai: false }] })), o = w.colonies[1];
+    for (let i = 0; i < w.hi; i++) if (w.col[i] === 1) { w.alive[i] = 0; o.pop[w.caste[i]]--; }
+    o.brood.length = 0; o.food = 9;
+    run(w, 120);
+    expect(o.alive).toBe(false);
+    expect(w.over).toBe(true);
+    expect(w.winner).toBe(0);
+  });
   it.each(SPECIES_IDS)('%s arranca, come y cría en cada bioma', (s) => {
     for (const biome of ['selva', 'ribera', 'claro'] as const) {
       const w = run(new World(solo(s, { biome, seed: 12, colonies: [{ species: s, human: true }, { species: 'atta', ai: false }] })), 100), c = w.colonies[0];

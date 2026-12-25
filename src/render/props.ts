@@ -6,6 +6,8 @@ const R = (i: number, k: number): number => hash2(i, k, 991);
 
 export interface PropMeshes {
   rock: Mesh[]; log: Mesh; shrub: Mesh[]; flower: Mesh; grass: Mesh[]; fern: Mesh; herb: Mesh; dead: Mesh[]; mush: Mesh; pebble: Mesh; twig: Mesh;
+  /** Versiones ligeras para verlas de lejos. */
+  fernLo: Mesh; herbLo: Mesh; mushLo: Mesh; grassLo: Mesh[];
   fruit: Mesh[]; mound: Mesh; leafnest: Mesh; seed: Mesh; crumb: Mesh; cut: Mesh; drop: Mesh;
   egg: Mesh; larva: Mesh; pupa: Mesh; fungus: Mesh; quad: Mesh;
 }
@@ -60,11 +62,13 @@ export function buildProps(gl: GL): PropMeshes {
   for (let k = 0; k < 6; k++) fb.leaf([0.02, 0, 1.68], k * 1.047, 0.5, 0.62, 0.17, mix3(hex('#d8486a'), hex('#f08a5a'), k % 2 ? 0.45 : 0), hex('#ffd9a0'), { droop: 0.55, fold: 0.5, w0: 0.8, w1: 1.1 });
   fb.gloss = 0.9; fb.blob([0.02, 0, 1.78], [0.15, 0.15, 0.13], hex('#f0c23b'), 8, 10);
 
-  const grass = [0, 1].map((s) => {
+  const blades = (nu: number, nv: number): Mesh[] => [0, 1].map((s) => {
     const b = new Build(); b.gloss = 0.25;
-    for (let k = 0; k < 8; k++) { const a = k * 0.785 + R(k, s) * 0.7; b.leaf([Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0], a, 1.05 + R(k, s + 2) * 0.35, 0.65 + R(k, s + 7) * 0.65, 0.032, mix3(hex('#557a30'), hex('#9dbb4c'), R(k, s + 5)), hex('#b9d268'), { droop: 1, fold: 0.6, nu: 4, nv: 2, shape: (t) => 1 - t * 0.93 }); }
+    for (let k = 0; k < 8; k++) { const a = k * 0.785 + R(k, s) * 0.7; b.leaf([Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0], a, 1.05 + R(k, s + 2) * 0.35, 0.65 + R(k, s + 7) * 0.65, 0.032, mix3(hex('#557a30'), hex('#9dbb4c'), R(k, s + 5)), hex('#b9d268'), { droop: 1, fold: 0.6, nu, nv, shape: (t) => 1 - t * 0.93 }); }
     return b.mesh(gl, 512);
   });
+
+  const grass = blades(4, 2), grassLo = blades(2, 1);
 
   const fe = new Build(); fe.gloss = 0.3;
   for (let k = 0; k < 7; k++) {
@@ -73,6 +77,16 @@ export function buildProps(gl: GL): PropMeshes {
     fe.tube([at(0), at(0.35), at(0.7), at(1)], [0.02, 0.016, 0.01, 0.003], hex('#4d6a2a'), 3, [0, 0.35, 0.7, 1]);
     for (let j = 1; j < 11; j++) for (const s of [-1, 1]) { const t = j / 11, w = Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.12)); fe.leaf(at(t), a + s * 1.15, 0.05, 0.36 * w, 0.055, mix3(hex('#4f7a30'), hex('#86ad45'), t), hex('#a4c55a'), { droop: 0.4, nu: 2, nv: 2, w0: t, w1: t }); }
   }
+  const fl = new Build(); fl.gloss = 0.3;
+  for (let k = 0; k < 7; k++) {
+    const a = k * 0.9 + R(k, 1) * 0.4, L = 1.25 + R(k, 2) * 0.5;
+    const at = (t: number): V3 => [Math.cos(a) * L * t, Math.sin(a) * L * t, Math.sin(t * 2.3) * 0.62];
+    for (let j = 0; j < 6; j++) for (const s of [-1, 1]) { const t = (j + 0.8) / 6.4, w = Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.12)); fl.leaf(at(t), a + s * 1.15, 0.05, 0.38 * w, 0.095, mix3(hex('#4b7230'), hex('#7da243'), t), hex('#a4c55a'), { droop: 0.4, nu: 1, nv: 2, w0: t, w1: t, shape: (q) => 1 - q * 0.9 }); }
+  }
+  const hl = new Build(); hl.gloss = 0.35;
+  for (let k = 0; k < 7; k++) hl.leaf([0, 0, 0.03], k * 0.9, 0.32 + (k % 3) * 0.2, 0.55 + R(k, 6) * 0.35, 0.17, mix3(hex('#4f8038'), hex('#7ba643'), R(k, 8)), hex('#b4d070'), { droop: 0.7, fold: 0.35, nu: 3, nv: 2 });
+  const ml = new Build(); ml.gloss = 0.35;
+  for (const [x, y, k] of [[0, 0, 1], [0.32, 0.16, 0.62], [-0.18, 0.3, 0.48]]) ml.grid(3, 8, (u, v) => { const a = v * 6.2832, r = Math.sin(u * 1.62) * 0.27 * k; return [x + Math.cos(a) * r, y + Math.sin(a) * r, (0.52 + Math.cos(u * 1.62) * 0.2) * k]; }, (u) => mix3(hex('#d07a36'), hex('#a8482a'), u));
   const he = new Build(); he.gloss = 0.35;
   for (let k = 0; k < 7; k++) he.leaf([0, 0, 0.03], k * 0.9, 0.32 + (k % 3) * 0.2, 0.55 + R(k, 6) * 0.35, 0.17, mix3(hex('#4f8038'), hex('#7ba643'), R(k, 8)), hex('#b4d070'), { droop: 0.7, fold: 0.35, nu: 5, nv: 4 });
 
@@ -149,7 +163,7 @@ export function buildProps(gl: GL): PropMeshes {
   const qu = new Build(); qu.grid(1, 1, (u, v) => [u * 2 - 1, v * 2 - 1, 0], () => [1, 1, 1], () => 0, false);
 
   return {
-    rock, log: lb.mesh(gl, 16), shrub, flower: fb.mesh(gl, 24), grass, fern: fe.mesh(gl, 128), herb: he.mesh(gl, 256), dead, mush: mu.mesh(gl, 64), pebble: pe.mesh(gl, 256), twig: tw.mesh(gl, 64),
+    rock, log: lb.mesh(gl, 16), shrub, flower: fb.mesh(gl, 24), grass, grassLo, fern: fe.mesh(gl, 128), herb: he.mesh(gl, 256), fernLo: fl.mesh(gl, 256), herbLo: hl.mesh(gl, 256), mushLo: ml.mesh(gl, 64), dead, mush: mu.mesh(gl, 64), pebble: pe.mesh(gl, 256), twig: tw.mesh(gl, 64),
     fruit: [f0, f1, f2].map((b) => b.mesh(gl, 16)), mound: mo.mesh(gl, 16), leafnest: ln.mesh(gl, 16), seed: se.mesh(gl, 128), crumb: cr.mesh(gl, 256), cut: cu.mesh(gl, 256), drop: dr.mesh(gl, 128),
     egg: eg.mesh(gl, 64), larva: la.mesh(gl, 64), pupa: pu.mesh(gl, 64), fungus: fu.mesh(gl, 64), quad: qu.mesh(gl, 1024),
   };

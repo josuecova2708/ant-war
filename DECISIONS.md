@@ -24,10 +24,17 @@ Decisiones tomadas sin consultar, con su motivo.
     hormigas colgantes para Eciton. Las obreras de cámara que se ven dentro son decorado: representan a las que nunca salen.
 12. **Rastros más tenues al no pintar.** Tapaban el terreno. Vuelven a su intensidad al elegir una feromona.
 13. **La dificultad cambia la economía de la rival.** Que la IA decidiera más o menos a menudo casi no se notaba (57-60 % de victorias entre
-    niveles contiguos). Ahora la comida le rinde un 70, 100 o 125 %. Con eso normal gana a fácil 29 de 30 y difícil a normal 25 de 30.
+    niveles contiguos). Ahora la comida le rinde un 70, 100 o 125 %. Con eso normal gana a fácil 28 de 30 y difícil a normal 23 de 30.
     Es una ventaja, no una IA más lista, y por eso la pantalla de preparación lo dice.
 14. **Hasta tres rivales.** La segunda y la tercera salen de la semilla para que el mapa siga siendo reproducible.
 15. **La rival del tutorial no cría.** Si crecía, quien tardaba en aprender llegaba al último paso contra una colonia imposible.
 16. **Campaña sin capítulos regalados.** `tools/campaign.ts` comprueba que ninguno se gana sin jugar y que la IA normal, en el sitio de la
     jugadora, puede ganarlos todos.
 17. **Fases 4 y 5 en un mismo commit.** Comparten pantallas y archivos; separarlas después habría dado un commit que nunca se probó.
+18. **Resolución adaptable.** En calidad automática se mide cada segundo; si no llega a 60 imágenes por segundo y el freno es la
+    gráfica, baja la resolución y luego las sombras. Si bajar no ayuda, devuelve la nitidez.
+19. **Plantas ligeras de lejos.** Con el mapa entero, ocho de cada diez triángulos eran helechos y hierbas con malla de primer plano.
+    Ahora tienen versión lejana, y de lejos ni hormigas ni briznas proyectan sombra.
+20. **Las colonias sin futuro se extinguen.** Una reina sin obreras, cría ni comida podía aguantar para siempre y dejar la partida sin final.
+21. **La IA completa el rastro antes de repasarlo.** Gastaba la feromona cerca de casa y nunca llegaba a rivales lejanas.
+22. **Repetir el torneo tras cada cambio de reglas.** Cada ajuste se validó con semillas que no se usaron para ajustar.

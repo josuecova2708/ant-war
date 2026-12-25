@@ -14,9 +14,9 @@ Una fase se cierra solo si `npm run check` (lint + tipos + tests + build) pasa, 
 | 3 | Eciton, Solenopsis, Paraponera, Oecophylla y torneo de balance | cerrada |
 | 4 | Biomas por semilla, lluvia y crecidas, día y noche, IA y 3 dificultades | cerrada |
 | 5 | Campaña, tutorial, enciclopedia, sonido, guardado | cerrada |
-| 6 | Pulido visual, rendimiento medido, celular, README | en curso |
+| 6 | Pulido visual, rendimiento medido, celular, README | cerrada |
 
-## Arquitectura prevista
+## Arquitectura
 - `src/sim`: simulación pura (sin DOM, sin `Math.random`, sin `Date`). 20 pasos por segundo. Se ejecuta igual en Node y en el navegador.
 - `src/render`: motor WebGL2 propio. Lee la simulación y nunca la modifica.
 - `src/ui`: pantallas y HUD en HTML/CSS; iconos SVG escritos en código.
