@@ -1,4 +1,5 @@
 // Juega el tutorial con ratón o dedos reales. Se usa como guion de tools/shot.mjs: node tools/shot.mjs tools/tutorial.mjs
+/* global hj */
 const play = (mobile) => async (p, shot) => {
   const tag = mobile ? '-m' : '', step = () => p.evaluate(() => hj.game?.guide?.i ?? -1);
   const at = (x, y) => p.evaluate(([x, y]) => { const g = hj.game, c = g.host.scene.cam; return c.toScreen(x, y, 2.5 + g.w.map.height[g.w.cell(x, y)] * 0.4); }, [x, y]);
