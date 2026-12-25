@@ -27,10 +27,10 @@ Dos matices sobre las metas:
 ## Qué cambia
 | | |
 |---|---|
-| ![Lugar tomado y columna lista](docs/lugar.jpg) | ![Elegir una adaptación](docs/cartas.jpg) |
-| ![Rastros con su efecto](docs/rastros.jpg) | ![Resumen de una derrota](docs/resumen.jpg) |
+| ![Lugar tomado y columna lista](https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/lugar.jpg?raw=true) | ![Elegir una adaptación](https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/cartas.jpg?raw=true) |
+| ![Rastros con su efecto](https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/rastros.jpg?raw=true) | ![Resumen de una derrota](https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/resumen.jpg?raw=true) |
 
-<p><img src="docs/movil-lugar.jpg" width="250" alt="Un lugar tomado, en un celular"> <img src="docs/movil-resumen.jpg" width="250" alt="Resumen final en un celular"></p>
+<p><img src="https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/movil-lugar.jpg?raw=true" width="250" alt="Un lugar tomado, en un celular"> <img src="https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/movil-resumen.jpg?raw=true" width="250" alt="Resumen final en un celular"></p>
 
 - **Atacar:** punto de reunión, asalto en grupo, ataque por dos lados, retirada y aviso antes de que llegue una columna rival.
 - **Explorar:** niebla para el jugador y para la IA, último dato visto y exploradoras.
@@ -40,7 +40,7 @@ Dos matices sobre las metas:
 - **Expedición:** cinco mapas seguidos conservando adaptaciones.
 - Tutorial, campaña y enciclopedia actualizados. Las partidas guardadas con formatos anteriores siguen cargando.
 
-![Expedición](docs/expedicion.jpg)
+![Expedición](https://github.com/josuecova2708/ant-war/blob/jugabilidad/docs/expedicion.jpg?raw=true)
 
 ## Comprobado
 - `npm run check`: lint, tipos, 71 pruebas y build.
