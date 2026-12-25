@@ -1,4 +1,4 @@
-import { World, CH, DT, PAINT_MAX } from '../sim/world.ts';
+import { World, CH, DT, PAINT_MAX, ST } from '../sim/world.ts';
 import type { Command, GameEvent, WorldSetup } from '../sim/world.ts';
 import { heightAt } from '../sim/map.ts';
 import { clamp } from '../sim/math.ts';
@@ -9,6 +9,10 @@ import type { NestView } from '../render/nest.ts';
 import { hex } from '../render/gl.ts';
 import { el, fmtTime, setText } from './dom.ts';
 import { icon } from './icons.ts';
+import { judge } from './levels.ts';
+import type { Level } from './levels.ts';
+import { Guide } from './tutorial.ts';
+import { sound } from '../audio/audio.ts';
 
 export type Tool = 'mano' | 'comida' | 'ataque' | 'peligro' | 'borrar' | 'habilidad';
 const CHANNEL: Partial<Record<Tool, number>> = { comida: CH.FOOD, ataque: CH.ATTACK, peligro: CH.DANGER };
@@ -22,6 +26,9 @@ export interface GameHost {
   onEnd(win: boolean): void;
   onEvents(ev: GameEvent[], g: Game): void;
 }
+
+export type Mode = 'rapida' | 'campana' | 'tutorial' | 'observar';
+export interface GameOpts { mode: Mode; level?: number; chapter?: Level; world?: World }
 
 /** Sesión de partida: avanza la simulación, dibuja, recibe entrada y mantiene el HUD. */
 export class Game {
@@ -51,9 +58,15 @@ export class Game {
   private keys = new Set<string>();
   private off: (() => void)[] = [];
 
-  constructor(host: GameHost, setup: WorldSetup, world?: World) {
-    this.host = host;
-    this.w = world ?? new World(setup);
+  readonly opts: GameOpts;
+  /** 0..1, cuánta pelea hay cerca de la colonia: mueve la música. */
+  danger = 0;
+  private guide: Guide | null = null;
+  private goals: { bar: HTMLElement; num: HTMLElement; e: HTMLElement; ok: boolean }[] = [];
+
+  constructor(host: GameHost, setup: WorldSetup, opts: GameOpts = { mode: 'rapida' }) {
+    this.host = host; this.opts = opts;
+    this.w = opts.world ?? new World(setup);
     const h = this.w.colonies.findIndex((c) => c.human);
     this.watch = h < 0;
     this.me = Math.max(0, h);
@@ -69,6 +82,9 @@ export class Game {
     host.root.append(this.hud);
     this.buildHud();
     this.bind();
+    // En el tutorial la rival no crece: siempre hay tiempo para volver a intentarlo.
+    if (opts.mode === 'tutorial') for (const c of this.w.colonies) if (!c.human) { c.mix = c.mix.map(() => 0); c.brood.length = 0; }
+    if (opts.mode === 'tutorial') this.guide = new Guide(this.hud, () => host.onMenu());
   }
   get cam() { return this.view === 'nido' ? this.host.nest.cam : this.host.scene.cam; }
   get c() { return this.w.colonies[this.me]; }
@@ -106,7 +122,9 @@ export class Game {
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.15; this.updateHud(); }
     this.updateTags();
-    if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
+    this.guide?.update(this, dt, () => sound.ui('aviso'));
+    const ch = this.opts.chapter;
+    if (ch && !this.ended) { const v = judge(ch, w, this.me); if (v !== 'sigue') { this.ended = true; this.host.onEnd(v === 'gana'); } } else if (!this.ended && ((w.over) || (!this.watch && !this.c.alive))) { this.ended = true; this.host.onEnd(!this.watch && w.winner === this.me); }
   }
   setView(v: 'fuera' | 'nido'): void {
     this.view = v;
@@ -193,6 +211,7 @@ export class Game {
     if (this.tool === 'borrar') { this.send({ t: 'erase', col: this.me, x: x1, y: y1 }); return; }
     const ch = CHANNEL[this.tool];
     if (ch === undefined) return;
+    sound.ui('pinta');
     if (this.c.paint < 1) this.toastOnce('paint', 'Reserva de feromona agotada: se recarga sola', '', 3);
     this.send({ t: 'paint', col: this.me, ch, x0, y0, x1, y1 });
   }
@@ -222,7 +241,10 @@ export class Game {
     const why = this.w.abilityBlock(this.c, x, y);
     if (why) { this.toast(why, 'bad'); return; }
     this.send({ t: 'ability', col: this.me, x, y });
+    const k = this.c.sp.ability.key;
     if (this.paused) this.toast('Se ejecutará al reanudar');
+    else if (k === 'jardin') this.toast('Jardín nuevo: cabe más hongo', 'good');
+    else if (k === 'ponzona') this.toast('Ponzoña lista: 15 s de aguijones', 'good');
     if (this.c.sp.ability.target) this.setTool('mano');
   }
   setSpeed(s: number): void { this.speed = s; this.setPause(false); }
@@ -233,6 +255,7 @@ export class Game {
 
   // ---------- HUD ----------
   toast(t: string, k = '', secs = 3.2): void {
+    if (k === 'bad') sound.ui('mal');
     const box = this.refs.toasts, e = el(`div.panel.toast${k ? `.${k}` : ''}` as 'div', { role: 'status' }, t);
     box.append(e);
     while (box.children.length > 3) box.firstChild!.remove();
@@ -284,7 +307,7 @@ export class Game {
     this.mini.addEventListener('pointerdown', go); this.mini.addEventListener('pointermove', go);
     H.append(el('div.panel.mini', {}, this.mini));
 
-    if (this.watch) r.board = H.appendChild(el('div.panel.colony', { style: 'width:300px' }));
+    if (this.watch) r.board = H.appendChild(el('div.panel.colony.board', {}));
     else {
       const row = (ic: string, label: string, key: string): HTMLElement => el('div.row', { title: label }, el('span', { html: icon(ic, 19), style: 'color:inherit' }), (r[key] = el('b')), el('span', {}, (r[`${key}L`] = el('span', {}, label))), (r[`${key}E`] = el('span.end')));
       const bar = (key: string, col: string): HTMLElement => el('div.bar', { style: `--c:${col}` }, (r[key] = el('i')));
@@ -310,11 +333,37 @@ export class Game {
         (r.ability = el('button.tool.ability', { 'data-tool': a.target ? 'habilidad' : '', 'aria-pressed': false, title: `${a.help} (Q)`, onclick: () => this.pressAbility(), html: `${icon(a.key)}<span>${a.name}</span><small></small><div class="cd"></div>` }))));
       r.hint = H.appendChild(el('div.panel.hint', { hidden: true }));
     }
+    if (this.opts.chapter) this.buildGoals(this.opts.chapter);
+    r.nestBtn.dataset.nest = '';
     this.updateHud();
+  }
+
+  /** Panel de objetivos del capítulo: texto, avance y tiempo límite. */
+  private buildGoals(l: Level): void {
+    const box = el('section.panel.goals', { 'aria-label': 'Objetivos' }, el('header', {}, el('h2', {}, l.name), (this.refs.limit = el('b'))));
+    this.goals = l.goals.map((g) => {
+      const num = el('b'), bar = el('i'), e = el('div.goal', {}, el('div.row', {}, el('span', {}, g.text), el('span.end', {}, num)), el('div.bar', {}, bar));
+      box.append(e); return { bar, num, e, ok: false };
+    });
+    box.append(el('p', {}, l.tip));
+    box.addEventListener('click', () => box.classList.toggle('open'));
+    this.hud.append(box);
+  }
+  private updateGoals(l: Level): void {
+    l.goals.forEach((g, i) => {
+      const v = Math.min(g.need, g.get(this.w, this.me)), r = this.goals[i], t = g.unit === 'tiempo';
+      setText(r.num, t ? `${fmtTime(v)} / ${fmtTime(g.need)}` : `${v} / ${g.need}`); r.bar.style.transform = `scaleX(${v / g.need})`;
+      const ok = v >= g.need; r.e.classList.toggle('ok', ok); if (ok && !r.ok) sound.ui('aviso'); r.ok = ok;
+    });
+    if (l.limit) { const left = Math.max(0, l.limit - this.w.time); setText(this.refs.limit, fmtTime(left)); this.refs.limit.classList.toggle('low', left < 60); this.refs.limit.title = 'Tiempo restante'; }
   }
 
   private updateHud(): void {
     this.climate();
+    if (this.opts.chapter) this.updateGoals(this.opts.chapter);
+    let hot = 0;
+    for (let i = 0; i < this.w.hi; i++) if (this.w.alive[i] && this.w.st[i] === ST.FIGHT && this.w.tk[i] === 1 && (this.watch || this.w.col[i] === this.me)) hot++;
+    this.danger += (Math.min(1, this.c.invaders > 0 ? 1 : hot / 14) - this.danger) * 0.12;
     const w = this.w, r = this.refs, h = w.hour, c = this.c;
     const hh = Math.floor(h * 24), ic = w.rain > 0.3 ? 'lluvia' : w.night > 0.5 ? 'luna' : 'sol';
     if (r.clock.dataset.k !== `${ic}${hh}`) { r.clock.dataset.k = `${ic}${hh}`; r.clock.innerHTML = `${icon(ic, 20)}<b>${String(hh).padStart(2, '0')}:00</b>`; }

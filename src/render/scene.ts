@@ -502,7 +502,6 @@ export class Scene {
         }
       }
     }
-    // Balsas vacías esperando: se marca el punto de embarque con ondas.
     // Balsa: malla tupida de obreras enlazadas bajo las que van en la superficie.
     for (const c of w.colonies) if (c.raft && c.raft.n > 0) {
       const r = c.raft, mdl = this.model(c.species, 0), sz = c.sp.castes[0].size, mesh = get(z * sz > 40 ? mdl.hi : z * sz > 13 ? mdl.mid : mdl.far, mdl.pivots), t = TINTS[c.id], N = Math.round(r.n * 3.2), rr = 0.42 * Math.sqrt(r.n + 1) + 0.25, H = Math.max(w.water, heightAt(m, r.x, r.y));
@@ -511,6 +510,7 @@ export class Scene {
         mesh.push(r.x + Math.cos(a) * e, r.y + Math.sin(a) * e, H + 0.02 + 0.12 * (1 - k / N) + 0.03 * Math.sin(this.time * 2 + a), a * 2.7 + 0.2 * Math.sin(this.time + k), k, 0.06, 0, ((k * 0.317) % 1) * 0.99 + this.rivalTint(c.id), t[0] * 0.8, t[1] * 0.8, t[2] * 0.8, sz);
       }
     }
+    // Balsas vacías esperando: se marca el punto de embarque con ondas.
     for (const c of w.colonies) if (c.raft && c.raft.phase === 0 && this.frame % 40 === 0) this.spark({ x: c.raft.lx, y: c.raft.ly, z: heightAt(m, c.raft.lx, c.raft.ly) + 0.1, s: 0.4, ds: 1.6, k: 2, c: [0.6, 0.9, 0.95], life: 1, a: 0.7, add: true });
 
     for (let i = this.corpses.length - 1; i >= 0; i--) {

@@ -12,9 +12,9 @@ Una fase se cierra solo si `npm run check` (lint + tipos + tests + build) pasa, 
 | 1 | Simulación determinista, Atta contra una rival, terreno 3D, hormigas articuladas, HUD, feromonas | cerrada |
 | 2 | Combate completo, castas, vista del nido, invasión y muerte de la reina | cerrada |
 | 3 | Eciton, Solenopsis, Paraponera, Oecophylla y torneo de balance | cerrada |
-| 4 | Biomas por semilla, lluvia y crecidas, día y noche, IA y 3 dificultades | en curso |
-| 5 | Campaña, tutorial, enciclopedia, sonido, guardado | pendiente |
-| 6 | Pulido visual, rendimiento medido, celular, README | pendiente |
+| 4 | Biomas por semilla, lluvia y crecidas, día y noche, IA y 3 dificultades | cerrada |
+| 5 | Campaña, tutorial, enciclopedia, sonido, guardado | cerrada |
+| 6 | Pulido visual, rendimiento medido, celular, README | en curso |
 
 ## Arquitectura prevista
 - `src/sim`: simulación pura (sin DOM, sin `Math.random`, sin `Date`). 20 pasos por segundo. Se ejecuta igual en Node y en el navegador.

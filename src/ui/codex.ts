@@ -11,7 +11,7 @@ export const SOURCES: Record<string, { cite: string; url: string }> = {
   mlot: { cite: 'Mlot, N. J., Tovey, C. A. y Hu, D. L. (2011). PNAS 108: 7669-7673.', url: 'https://doi.org/10.1073/pnas.1016658108' },
   wpara: { cite: 'Wikipedia (en). Paraponera clavata.', url: 'https://en.wikipedia.org/wiki/Paraponera_clavata' },
   mccluskey: { cite: 'McCluskey, E. S. y Brown, W. L. (1972). Psyche 79: 335-347.', url: 'https://doi.org/10.1155/1972/25489' },
-  szolajska: { cite: 'Szolajska, E. y cols. (2004). European Journal of Biochemistry.', url: 'https://doi.org/10.1111/j.1432-1033.2004.04128.x' },
+  szolajska: { cite: 'Szolajska, E. y cols. (2004). European Journal of Biochemistry 271: 2127-2136.', url: 'https://doi.org/10.1111/j.1432-1033.2004.04128.x' },
   woeco: { cite: 'Wikipedia (en). Weaver ant y Oecophylla smaragdina.', url: 'https://en.wikipedia.org/wiki/Weaver_ant' },
   holldobler: { cite: 'Hölldobler, B. y Wilson, E. O. (1977). Science 195: 900-902.', url: 'https://doi.org/10.1126/science.841318' },
   nene: { cite: 'Nene, W. A. y cols. (2017). Crop Protection 102: 81-87.', url: 'https://doi.org/10.1016/j.cropro.2017.08.013' },
@@ -34,7 +34,7 @@ export const CODEX: Entry[] = [
       { t: 'En Atta cephalotes hay más pasajeras de noche que de día.', s: ['yackulic'] },
       { t: 'Separa los desechos en cámaras propias y mantiene despejados sus caminos.', s: ['sdz'] },
     ],
-    game: ['La colonia tiene un máximo de 230 hormigas, no millones.', 'Una hoja se vuelve comida en segundos. El cultivo real tarda mucho más.', 'Abrir un jardín es una orden que se paga con comida.', 'Las mínimas se quedan en el jardín: aquí no viajan sobre las hojas.'],
+    game: ['La colonia tiene un máximo de 230 hormigas, no millones.', 'Una hoja se vuelve comida en segundos. El cultivo real tarda mucho más.', 'Abrir un jardín es una orden que se paga con comida.', 'Verás mínimas montadas en las hojas, pero es un detalle visual: aquí no hay moscas ni microbios que combatir.'],
   },
   {
     key: 'eciton', intro: 'Nómada. Su nido está hecho de ella misma: miles de obreras enganchadas por las patas.',

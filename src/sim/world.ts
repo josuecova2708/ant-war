@@ -66,6 +66,8 @@ export interface WorldSetup {
 
 export const PAINT_MAX = 100;
 const PAINT_REGEN = 2.6, PAINT_COST = 0.62;
+/** Lo que rinde la comida a una colonia rival en fácil, normal y difícil. A la del jugador siempre le rinde 1. */
+export const HARVEST = [0.7, 1, 1.25];
 const HCELL = 4;
 const INF = 1e9;
 
@@ -601,6 +603,7 @@ export class World {
     if (!c.invaders) c.queenHp = Math.min(sp.queenHp, c.queenHp + dt * 1.2);
   }
   store(c: Colony, v: number): void {
+    if (!c.human) v *= HARVEST[c.difficulty];
     const cap = this.foodCap(c);
     if (c.food < cap) c.food = Math.min(cap, c.food + v);
     c.gathered += v; c.income += v * 0.03;

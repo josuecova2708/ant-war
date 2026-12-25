@@ -23,3 +23,11 @@ Decisiones tomadas sin consultar, con su motivo.
 11. **Un nido distinto por especie.** Tierra para Atta y Solenopsis, raíces para Paraponera, hojas cosidas para Oecophylla y una masa de
     hormigas colgantes para Eciton. Las obreras de cámara que se ven dentro son decorado: representan a las que nunca salen.
 12. **Rastros más tenues al no pintar.** Tapaban el terreno. Vuelven a su intensidad al elegir una feromona.
+13. **La dificultad cambia la economía de la rival.** Que la IA decidiera más o menos a menudo casi no se notaba (57-60 % de victorias entre
+    niveles contiguos). Ahora la comida le rinde un 70, 100 o 125 %. Con eso normal gana a fácil 29 de 30 y difícil a normal 25 de 30.
+    Es una ventaja, no una IA más lista, y por eso la pantalla de preparación lo dice.
+14. **Hasta tres rivales.** La segunda y la tercera salen de la semilla para que el mapa siga siendo reproducible.
+15. **La rival del tutorial no cría.** Si crecía, quien tardaba en aprender llegaba al último paso contra una colonia imposible.
+16. **Campaña sin capítulos regalados.** `tools/campaign.ts` comprueba que ninguno se gana sin jugar y que la IA normal, en el sitio de la
+    jugadora, puede ganarlos todos.
+17. **Fases 4 y 5 en un mismo commit.** Comparten pantallas y archivos; separarlas después habría dado un commit que nunca se probó.
