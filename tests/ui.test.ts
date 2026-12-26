@@ -1,3 +1,4 @@
+import { PERKS } from '../src/sim/perks.ts';
 import { describe, expect, it } from 'vitest';
 import { World } from '../src/sim/world.ts';
 import { SPECIES_IDS } from '../src/sim/species.ts';
@@ -44,6 +45,7 @@ describe('enciclopedia', () => {
       expect(e.game.length, e.key).toBeGreaterThan(0);
       for (const f of e.real) { expect(f.s.length, f.t).toBeGreaterThan(0); for (const s of f.s) { expect(SOURCES[s], s).toBeDefined(); used.add(s); } }
     }
+    for (const p of PERKS) used.add(p.src);
     expect([...used].sort()).toEqual(Object.keys(SOURCES).sort());
     expect(CODEX.map((e) => e.key)).toEqual(expect.arrayContaining([...SPECIES_IDS, 'comun']));
   });

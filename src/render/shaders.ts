@@ -244,6 +244,19 @@ void main(){
   o = vec4(tone(r), al * smoothstep(-13.0, 1.0, ed));
 }`;
 
+/** Niebla: velo de penumbra sobre lo que nadie ha pisado. Un plano a la altura media del suelo, con el borde deshilachado. */
+export const FOG_VS = `in vec3 a_pos; uniform mat4 u_vp; uniform float u_n; out vec3 v_wp; void main(){ v_wp = vec3(((a_pos.xy - 0.5) * 1.45 + 0.5) * u_n, 3.1); gl_Position = u_vp * vec4(v_wp, 1.0); }`;
+export const FOG_FS = `${LIT}
+in vec3 v_wp; out vec4 o; uniform sampler2D u_fog; uniform float u_n; uniform vec4 u_brush; uniform vec3 u_brushCol;
+void main(){
+  vec2 w = v_wp.xy, q = w + 2.6 * (vec2(vnoise(w * 0.24 + u_time * 0.05), vnoise(w * 0.24 + 17.0 - u_time * 0.04)) - 0.5) + 1.1 * (vec2(vnoise(w * 0.8), vnoise(w * 0.8 + 5.0)) - 0.5);
+  float f = texture(u_fog, q / u_n).r, a = smoothstep(0.05, 0.95, f);
+  if (a < 0.01) discard;
+  float ring = u_brush.w * smoothstep(0.32, 0.08, abs(length(w - u_brush.xy) - u_brush.z));
+  float m = 0.8 + 0.4 * vnoise(w * 0.16 + u_time * 0.03) + 0.12 * vnoise(w * 0.9 - u_time * 0.05);
+  o = vec4(mix(vec3(0.030, 0.052, 0.046), vec3(0.018, 0.034, 0.05), u_night) * m + u_brushCol * ring * 0.8, a * 0.9);
+}`;
+
 /** Partículas orientadas a la cámara. i1: tamaño, tipo, giro, alfa. */
 export const PART_VS = `${HEAD}
 uniform vec3 u_right, u_up; out vec2 v_q; out vec4 v_c; flat out float v_k;

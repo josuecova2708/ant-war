@@ -1,4 +1,4 @@
-import { ATTRS, ANT_FS, ANT_VS, DEPTH_FS, GROUND_FS, GROUND_VS, NEST_FS, PART_FS, PART_VS, PROP_FS, PROP_VS, RAIN_FS, RAIN_VS, WATER_FS, WATER_VS } from './shaders.ts';
+import { ATTRS, ANT_FS, ANT_VS, DEPTH_FS, FOG_FS, FOG_VS, GROUND_FS, GROUND_VS, NEST_FS, PART_FS, PART_VS, PROP_FS, PROP_VS, RAIN_FS, RAIN_VS, WATER_FS, WATER_VS } from './shaders.ts';
 import { Mesh, Program, VSTRIDE, hex, mix3 } from './gl.ts';
 import type { GL, V3 } from './gl.ts';
 import { MORPHS, antModel, preyMesh } from './antmesh.ts';
@@ -11,6 +11,7 @@ import type { GameEvent, World } from '../sim/world.ts';
 import { SPECIES } from '../sim/species.ts';
 import type { SpeciesId } from '../sim/species.ts';
 import { heightAt } from '../sim/map.ts';
+import { fogSide, known, visible as inSight } from '../sim/lore.ts';
 import { Rng, clamp, fbm, lerp, smooth, valueNoise, wrapAngle } from '../sim/math.ts';
 
 export const COLONY_COLORS = ['#f0a93b', '#e0506e', '#59a7e8', '#b98be8'];
@@ -88,7 +89,7 @@ export const QUALITY: Record<'alta' | 'media' | 'baja', Quality> = {
   baja: { scale: 1, shadow: 0, decor: 0.3, tile: 512 },
 };
 
-export interface ViewOpts { colony: number; watch?: boolean; pheromones: number; brush: { x: number; y: number; r: number; c: V3 } | null }
+export interface ViewOpts { colony: number; watch?: boolean; pheromones: number; fog?: boolean; brush: { x: number; y: number; r: number; c: V3 } | null }
 export interface FrameStats { ants: number; tris: number; calls: number }
 
 const id4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -105,13 +106,13 @@ export class Scene {
   props: PropMeshes;
   models = new Map<string, AntModel>();
   pAnt: Program; pProp: Program; pPart: Program; pNest: Program;
-  private pGround: Program; private pWater: Program; private pRain: Program; sAnt: Program; sProp: Program;
+  private pGround: Program; private pWater: Program; private pRain: Program; private pFog: Program; sAnt: Program; sProp: Program;
   private prey: Record<string, { mesh: Mesh; pivots: Float32Array }> = {};
   tiles: WebGLTexture; private slope: WebGLTexture;
   private ground: { vao: WebGLVertexArrayObject; n: number; bufs: WebGLBuffer[] } | null = null;
   /** Tramos del índice del suelo: [inicio, cantidad, x0, y0, x1, y1] por losa, primero los detallados y luego los ligeros. */
   private slabs: [number, number, number, number, number, number][][] = [[], []];
-  private heightTex: WebGLTexture; private phTex: WebGLTexture; private phData = new Uint8Array(0);
+  private heightTex: WebGLTexture; private phTex: WebGLTexture; private fogTex: WebGLTexture; private fogA = new Float32Array(0); private fogB = new Uint8Array(0); private phData = new Uint8Array(0);
   shTex: WebGLTexture | null = null; shFbo: WebGLFramebuffer | null = null;
   dummySh: WebGLTexture;
   private emptyVao: WebGLVertexArrayObject; private quadVao: WebGLVertexArrayObject;
@@ -137,12 +138,12 @@ export class Scene {
     this.pAnt = new Program(gl, ANT_VS, ANT_FS, ATTRS); this.sAnt = new Program(gl, ANT_VS, DEPTH_FS, ATTRS);
     this.pProp = new Program(gl, PROP_VS, PROP_FS, ATTRS); this.sProp = new Program(gl, PROP_VS, DEPTH_FS, ATTRS);
     this.pGround = new Program(gl, GROUND_VS, GROUND_FS, ATTRS); this.pWater = new Program(gl, WATER_VS, WATER_FS, ['a_pos']);
-    this.pPart = new Program(gl, PART_VS, PART_FS, ATTRS); this.pRain = new Program(gl, RAIN_VS, RAIN_FS, []);
+    this.pPart = new Program(gl, PART_VS, PART_FS, ATTRS); this.pRain = new Program(gl, RAIN_VS, RAIN_FS, []); this.pFog = new Program(gl, FOG_VS, FOG_FS, ['a_pos']);
     this.pNest = new Program(gl, GROUND_VS, NEST_FS, ATTRS);
     this.props = buildProps(gl);
     for (const k of Object.keys(PREY)) this.prey[k] = preyMesh(gl, k);
     const gt = groundTiles(gl, q.tile); this.tiles = gt.color; this.slope = gt.slope;
-    this.heightTex = gl.createTexture()!; this.phTex = gl.createTexture()!;
+    this.heightTex = gl.createTexture()!; this.phTex = gl.createTexture()!; this.fogTex = gl.createTexture()!;
     this.dummySh = this.depthTex(1);
     this.emptyVao = gl.createVertexArray()!;
     this.quadVao = gl.createVertexArray()!;
@@ -210,6 +211,11 @@ export class Scene {
     this.phData = new Uint8Array(n * n * 4);
     gl.bindTexture(gl.TEXTURE_2D, this.phTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.phData);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    const fs = fogSide(n);
+    this.fogA = new Float32Array(fs * fs).fill(1); this.fogB = new Uint8Array(fs * fs).fill(255);
+    gl.bindTexture(gl.TEXTURE_2D, this.fogTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, fs, fs, 0, gl.RED, gl.UNSIGNED_BYTE, this.fogB); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     // Malla de terreno con margen exterior.
     const pad = 54, N = n + pad * 2, v = new Float32Array((N + 1) * (N + 1) * VSTRIDE);
@@ -304,7 +310,7 @@ export class Scene {
       if (e.k === 'sting') for (let i = 0; i < 6; i++) this.spark({ x: e.x, y: e.y, z: z + 0.35, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 0.6 + R() * 2, g: 2, s: 0.07, ds: 0.1, c: [0.75, 0.55, 1], life: 0.6, a: 0.8, add: true });
       if (e.k === 'leaf') for (let i = 0; i < 2; i++) this.spark({ x: e.x, y: e.y, z: z + 0.8, vx: (R() - 0.5) * 1.4, vy: (R() - 0.5) * 1.4, vz: 0.3, g: 1.5, s: 0.09, k: 3, r: R() * 6, vr: 3, c: [0.62, 0.8, 0.3], life: 1.1 });
       if (e.k === 'store') this.spark({ x: e.x + (R() - 0.5), y: e.y + (R() - 0.5), z: z + 0.6, vz: 0.9, s: 0.07, ds: 0.03, c: [1, 0.78, 0.35], life: 0.9, a: 0.7, add: true });
-      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
+      if (e.k === 'nest' || e.k === 'queen' || e.k === 'ability' || e.k === 'adapt' || e.k === 'heir' || e.k === 'take') { const c = TINTS[e.col]; for (let i = 0; i < 26; i++) { const a = R() * 6.28, s = 2 + R() * 3; this.spark({ x: e.x, y: e.y, z: z + 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: R() * 2.5, g: 3, s: 0.12, c, life: 1.1, add: true }); } this.spark({ x: e.x, y: e.y, z: z + 0.2, s: 0.5, ds: 6, k: 2, c, life: 1, add: true }); }
       if (e.k === 'raft') for (let i = 0; i < 10; i++) this.spark({ x: e.x, y: e.y, z: z + 0.1, vx: (R() - 0.5) * 3, vy: (R() - 0.5) * 3, vz: 1.5 * R(), g: 6, s: 0.08, k: 1, c: [0.75, 0.9, 0.9], life: 0.7 });
     }
   }
@@ -346,6 +352,9 @@ export class Scene {
     this.ambient(w, dt);
     const kin = w.colonies.filter((c) => c.species === w.colonies[o.colony].species).length > 1;
     this.rivalTint = (col): number => (col === o.colony && !o.watch ? 0 : kin ? 5 : 2);
+    this.focus = o.colony; this.hideFlags = !!o.watch;
+    const veil = !w.open && !o.watch && !!o.fog, seer = w.colonies[o.colony];
+    this.sees = veil ? (x, y) => inSight(w, seer, x, y) : () => true; this.knows = veil ? (x, y) => known(w, seer, x, y) : () => true;
     const lists = this.collect(w, alpha, dt);
     for (const m of lists.antMeshes) m.m.upload();
     for (const m of lists.propMeshes) m.upload();
@@ -406,6 +415,7 @@ export class Scene {
     gl.bindVertexArray(this.quadVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     this.stats.calls++;
     this.drawParticles(vp, dt);
+    if (veil) this.drawFog(w, o.colony, vp, dt, o.brush);
     if (w.rain > 0.02) {
       const hh = cam.h / cam.zoom / Math.cos(cam.tilt);
       gl.disable(gl.DEPTH_TEST);
@@ -442,6 +452,24 @@ export class Scene {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w.map.n, w.map.n, gl.RGBA, gl.UNSIGNED_BYTE, a);
   }
 
+  /** Lo desconocido queda en penumbra y lo que ya no se ve, algo apagado. El cambio es gradual. */
+  private drawFog(w: World, ci: number, vp: Float32Array, dt: number, b: ViewOpts['brush']): void {
+    const gl = this.gl, c = w.colonies[ci], n = fogSide(w.map.n), A = this.fogA, now = w.time + 1, k = this.simDt === 0 && this.frame > 4 ? 0.02 : Math.min(1, dt * 2.6);
+    if (this.frame % 2 === 0) {
+      for (let i = 0; i < A.length; i++) { const t = c.fog[i], g = t === 0 ? 1 : now - t < 2.5 ? 0 : 0.3; A[i] += (g - A[i]) * Math.min(1, k * 2); this.fogB[i] = A[i] * 255; }
+      this.bindTex(4, this.fogTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RED, gl.UNSIGNED_BYTE, this.fogB); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    } else this.bindTex(4, this.fogTex);
+    gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.common(this.pFog, vp, id4, w.rain, 0).i('u_fog', 4).f('u_n', w.map.n).f('u_brush', b?.x ?? 0, b?.y ?? 0, b?.r ?? 0, b ? 1 : 0).f('u_brushCol', ...(b?.c ?? [0, 0, 0]) as V3);
+    gl.bindVertexArray(this.quadVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.enable(gl.DEPTH_TEST);
+    this.stats.calls++;
+  }
+  /** ¿Lo ve la colonia que se juega? Al observar y sin niebla, siempre. */
+  private sees: (x: number, y: number) => boolean = () => true;
+  private knows: (x: number, y: number) => boolean = () => true;
+
   drawObjects(pp: Program, pa: Program, l: { antMeshes: AntBatch[]; propMeshes: Mesh[] }, vp: Float32Array): void {
     pp.use().m('u_vp', vp).f('u_time', this.time);
     if (pp === this.sProp) pp.f('u_wind', 1);
@@ -455,6 +483,8 @@ export class Scene {
 
   /** Tamaño en píxeles desde el que una hormiga usa la malla fina. Sube si hay muchas en pantalla. */
   private fine = 46;
+  private focus = 0;
+  private hideFlags = false;
   private rivalTint: (col: number) => number = () => 0;
   private lane = new Float32Array(4096);
   private collect(w: World, alpha: number, dt: number): { antMeshes: AntBatch[]; propMeshes: Mesh[] } {
@@ -471,19 +501,20 @@ export class Scene {
       else if (p.kind === 'tronco') P.log.push(p.x, p.y, h - 0.15, p.rot, p.r, 1.05, 0, 1, t, t, t, 0);
     });
     for (const s of w.sources) {
-      if (s.max <= 0 || !this.visible(s.x, s.y, 5)) continue;
+      if (s.max <= 0 || !this.visible(s.x, s.y, 5) || (s.prop < 0 && !this.knows(s.x, s.y))) continue;
       const h = heightAt(m, s.x, s.y), f = s.amount / s.max;
       if (s.kind === 'follaje') { const p = m.props[s.prop]; P.shrub[p.v > 0.5 ? 1 : 0].push(s.x, s.y, h, p.rot, 1.15, 1.1, 0.8, 0.12 + 0.88 * f, 0.95 + p.v * 0.12, 1, 0.92, 0); } else if (s.kind === 'nectar') {
         const p = m.props[s.prop]; P.flower.push(s.x, s.y, h, p.rot, 1.1, 1.15, 1, 1, 1, 1, 1, 0.04);
         for (let k = 0; k < Math.ceil(f * 4); k++) P.drop.push(s.x + Math.cos(k * 1.6 + p.rot) * 0.32, s.y + Math.sin(k * 1.6 + p.rot) * 0.32, h + 1.95, 0, 0.8, 0.9, 1, 1, 1.05, 0.72, 0.2, 0.1);
       } else if (s.kind === 'fruta') { const k = 0.45 + 0.8 * Math.sqrt(f) * Math.min(1.35, Math.sqrt(s.max / 90)); P.fruit[s.v % 3].push(s.x, s.y, h - 0.05, s.x * 3.1, k, k, 0, 1, 1, 1, 1, 0); }
     }
+    this.drawPlaces(w);
     const batches = new Map<Mesh, AntBatch>();
     const get = (mesh: Mesh, piv: Float32Array, wave = false, sting = false): Mesh => { if (!batches.has(mesh)) { mesh.clear(); batches.set(mesh, { m: mesh, piv, wave, sting }); } return mesh; };
 
     // Nidos.
     for (const c of w.colonies) c.nests.forEach((p, ni) => {
-      if (!this.visible(p.x, p.y, 6)) return;
+      if (!this.visible(p.x, p.y, 6) || (c.id !== this.focus && !(c.species === 'eciton' ? this.sees(p.x, p.y) : this.knows(p.x, p.y)))) return;
       const h = heightAt(m, p.x, p.y);
       if (c.species === 'oecophylla') {
         const q = p.prop >= 0 ? m.props[p.prop] : null, x = q?.x ?? p.x, y = q?.y ?? p.y - 0.4, g = 0.35 + 0.65 * p.build;
@@ -517,7 +548,7 @@ export class Scene {
       const dx = w.x[i] - w.ox[i], dy = w.y[i] - w.oy[i], sp = Math.hypot(dx, dy) * 20;
       this.mv[i] += (clamp(sp / (k.speed * 0.6), 0, 1) - this.mv[i]) * Math.min(1, dt * 9);
       this.rh[i] += wrapAngle(w.h[i] - this.rh[i]) * Math.min(1, dt * 12);
-      if (!this.visible(x, y, 2)) continue;
+      if (!this.visible(x, y, 2) || (w.col[i] !== this.focus && !this.sees(x, y))) continue;
       // Carriles: solo visual, evita que las filas se dibujen unas encima de otras.
       const busy = w.st[i] === ST.FIGHT || w.st[i] === ST.HARVEST || w.st[i] === ST.RAFT, ln = busy ? 0 : (((i * 0.618) % 1) * 0.75 + 0.12) * (w.st[i] === ST.RETURN ? 1 : -1) * k.size * 0.95;
       this.lane[i] += (ln - this.lane[i]) * Math.min(1, dt * 3);
@@ -557,11 +588,16 @@ export class Scene {
     // Balsas vacías esperando: se marca el punto de embarque con ondas.
     for (const c of w.colonies) if (c.raft && c.raft.phase === 0 && this.frame % 40 === 0) this.spark({ x: c.raft.lx, y: c.raft.ly, z: heightAt(m, c.raft.lx, c.raft.ly) + 0.1, s: 0.4, ds: 1.6, k: 2, c: [0.6, 0.9, 0.95], life: 1, a: 0.7, add: true });
 
+    // Marca de reunión: ondas del color de ataque que se abren en el suelo.
+    const sc = w.colonies[this.focus].scout;
+    if (!this.hideFlags && sc && this.frame % 44 === 0) this.spark({ x: sc.x, y: sc.y, z: heightAt(m, sc.x, sc.y) + 0.1, s: 0.4, ds: 1.7, k: 2, c: [0.45, 0.9, 0.8], life: 1.6, a: 0.7, add: true });
+    if (!this.hideFlags && this.frame % 36 === 0) for (const f of w.colonies[this.focus].flags) this.spark({ x: f.x, y: f.y, z: heightAt(m, f.x, f.y) + 0.1, s: 0.5, ds: 1.9, k: 2, c: [1, 0.42, 0.28], life: 1.5, a: 0.75, add: true });
+
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const q = this.corpses[i];
       q.t += dt;
       if (q.t > 16) { this.corpses.splice(i, 1); continue; }
-      if (!this.visible(q.x, q.y, 2)) continue;
+      if (!this.visible(q.x, q.y, 2) || !this.knows(q.x, q.y)) continue;
       const c = w.colonies[q.col], k = c.sp.castes[q.caste], mdl = this.model(c.species, q.caste), t = TINTS[q.col], pr = q.t < 1.1 ? (q.t / 1.1) * 0.84 : 0.84 + Math.max(0, (q.t - 13) / 3) * 0.155;
       const px = k.size * z, boost = grow(k.size);
       get(px > 46 ? mdl.hi : px > 13 ? mdl.mid : mdl.far, mdl.pivots).push(q.x, q.y, heightAt(m, q.x, q.y), q.h, 0, 0, 4 + Math.min(0.995, pr), q.seed * 0.99 + this.rivalTint(q.col), t[0] * 0.6, t[1] * 0.6, t[2] * 0.6, k.size * boost);
@@ -570,17 +606,49 @@ export class Scene {
     for (const p of w.prey) {
       const M = this.prey[p.kind], d = PREY[p.kind], sp = p.jump > 0 ? 0 : p.moving === 2 ? d.speed : p.moving ? d.speed : 0;
       const ph = (this.preyPh.get(p.id) ?? 0) + (sp * this.simDt) / (d.size * (p.kind === 'oruga' ? 0.14 : 0.55)) * 6.28; this.preyPh.set(p.id, ph);
-      if (!this.visible(p.x, p.y, 3)) continue;
+      if (!this.visible(p.x, p.y, 3) || !this.sees(p.x, p.y)) continue;
       const hop = p.jump > 0 ? Math.sin((1 - p.jump / 0.5) * Math.PI) * 2.4 : 0;
       get(M.mesh, M.pivots, p.kind === 'oruga').push(p.x, p.y, heightAt(m, p.x, p.y) + hop, p.h, ph, sp > 0 ? 1 : 0, p.cd > 0.4 && d.dmg > 0 ? 2 : 0, (p.id * 0.37) % 1, 1, 1, 1, d.size);
     }
+    for (const p of w.places) if (this.visible(p.x, p.y, 6) && (p.from > 0 || this.knows(p.x, p.y))) {
+      const h = heightAt(m, p.x, p.y);
+      if (p.kind === 'cadaver') { const B = this.prey.escarabajo, f = w.time < p.from ? 1 : 0.5 + 0.5 * Math.sqrt(Math.max(0, p.left) / 210); get(B.mesh, B.pivots).push(p.x, p.y, h - 0.3, p.x * 5, 0, 0, 4.8, 0.5, 0.95, 0.9, 0.8, 6.2 * f); }
+      if (p.kind === 'vuelo' && w.time >= p.from) for (let k = 0; k < 16; k++) {
+        // Reinas aladas: bajan en espiral y se quedan en el suelo.
+        const q = this.model('eciton', -1), t = this.time * 0.35 + k * 0.61, u = t % 1, a = k * 2.4 + t * 2, r = 1.5 + (k % 5) * 1.3 + u, z0 = Math.max(0, 1 - u * 1.4) * 4.5;
+        get(z > 20 ? q.mid : q.far, q.pivots).push(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, h + z0, a + 1.6, this.time * 20 + k, z0 > 0 ? 1 : 0.1, 0, (k * 0.317) % 1, 0.9, 0.85, 0.7, 1.15);
+        // Alas: dos láminas claras que baten al caer y quedan plegadas en el suelo.
+        const hd = a + 1.6, flap = z0 > 0 ? 0.55 + 0.35 * Math.sin(this.time * 38 + k) : 0.25;
+        for (const sd of [-1, 1]) P.cut.push(p.x + Math.cos(a) * r - Math.cos(hd) * 0.12 - Math.sin(hd) * sd * flap * 0.35, p.y + Math.sin(a) * r - Math.sin(hd) * 0.12 + Math.cos(hd) * sd * flap * 0.35, h + z0 + 0.3, hd + Math.PI + sd * flap, 0.95, 0.35, 0, 1, 2.1, 1.75, 3.4, 0.12);
+        if (z0 > 0.2 && this.frame % 6 === k % 6) this.spark({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, z: h + z0 + 0.3, s: 0.2, ds: -0.1, c: [0.95, 0.95, 0.8], life: 0.7, a: 0.6, add: true });
+      }
+    }
     const kinds = Object.keys(PREY);
-    for (const s of w.sources) if (s.kind === 'carne' && s.max > 0 && this.visible(s.x, s.y, 3)) {
+    for (const s of w.sources) if (s.kind === 'carne' && s.max > 0 && this.visible(s.x, s.y, 3) && this.knows(s.x, s.y)) {
       const M = this.prey[kinds[s.v]], f = s.amount / s.max;
       get(M.mesh, M.pivots).push(s.x, s.y, heightAt(m, s.x, s.y) - 0.1 * (1 - f), s.x * 5, 0, 0, 4.8, 0.5, 1, 1, 1, PREY[kinds[s.v] as keyof typeof PREY].size * (0.45 + 0.55 * Math.sqrt(f)));
     }
     this.stats.ants = shown;
     return { antMeshes: [...batches.values()], propMeshes: pm };
+  }
+  /** Lugares neutrales. El borde de piedritas lleva el color de quien lo tiene y se va llenando con el de quien lo toma. */
+  private drawPlaces(w: World): void {
+    const P = this.props, m = w.map;
+    for (const p of w.places) {
+      if (!this.visible(p.x, p.y, p.r + 1) || !(p.from > 0 || this.knows(p.x, p.y))) continue;
+      const h = heightAt(m, p.x, p.y), N = Math.round(p.r * 4.6), own: V3 = p.owner < 0 ? [0.85, 0.82, 0.7] : TINTS[p.owner], next = p.by >= 0 ? TINTS[p.by] : own;
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * 6.2832 + p.id, x = p.x + Math.cos(a) * p.r, y = p.y + Math.sin(a) * p.r, c = k / N < p.hold ? next : own, s = 1.05 + ((k * 7) % 5) * 0.14;
+        if (w.pass(x, y)) P.crumb.push(x, y, heightAt(m, x, y) + 0.02, a * 3, s, s, 0, 1, c[0], c[1], c[2], 0.16);
+      }
+      if (p.kind === 'termitas') {
+        P.log.push(p.x, p.y, h - 0.2, p.id * 1.3, 3, 1.25, 0, 1, 1.12, 0.98, 0.82, 0);
+        for (let k = 0; k < 18; k++) { const a = k * 2.4 + Math.sin(this.time * 0.5 + k * 3) * 0.7, r = 1.1 + (k % 6) * 0.5, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r; P.seed.push(x, y, heightAt(m, x, y) + 0.05, a + 1.5, 0.9, 0.9, 0, 1, 1.5, 1.42, 1.15, 0.08); }
+      } else if (p.kind === 'nectar') {
+        P.shrub[0].push(p.x, p.y, h, p.id, 1.75, 1.7, 0.6, 1, 0.92, 1.05, 0.85, 0);
+        for (let k = 0; k < 7; k++) { const a = k * 0.9 + 0.4, r = 1.5 + (k % 3) * 0.7, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r, g = heightAt(m, x, y); P.flower.push(x, y, g, a, 1.05, 1.1 + (k % 2) * 0.35, 1, 1, 1.05, 1, 0.9, 0.06); P.drop.push(x, y, g + 1.95 * (1 + (k % 2) * 0.3), 0, 1.2, 1.3, 1, 1, 1.05, 0.72, 0.2, 0.16); }
+      }
+    }
   }
   /** Segundos simulados en este cuadro; anima la marcha también a x2 y x4. */
   simDt = 0;
